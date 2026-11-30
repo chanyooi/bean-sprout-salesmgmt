@@ -57,7 +57,8 @@ function draw(list){
  const max=Math.max(1,...list.map(g=>Math.abs(delta(g)||0)));
  const getColor=g=>!g||!g.rows.length||delta(g)==null||delta(g)===0?'#94a3b8':delta(g)>0?'#15865f':'#c53b4c';
  const getOpacity=g=>!g||!g.rows.length||delta(g)==null?0.10:delta(g)===0?0.18:0.28+0.49*Math.sqrt(Math.abs(delta(g))/max);
- const visible=boundaries.filter(f=>f.properties.city==='구미시'||(mode==='region'&&sales.has(f.properties.key))||(mode==='zone'&&rows.some(r=>R.district(r,boundaries)?.properties.key===f.properties.key)));
+ const activeDistricts=new Set(rows.map(r=>R.district(r,boundaries)?.properties.key).filter(Boolean));
+ const visible=boundaries.filter(f=>f.properties.city==='구미시'||activeDistricts.has(f.properties.key));
  for(const f of visible){
    const key=R.featureKey(f,mode),g=sales.get(key),color=getColor(g),opacity=getOpacity(g);
    for(const poly of R.polygons(f)){

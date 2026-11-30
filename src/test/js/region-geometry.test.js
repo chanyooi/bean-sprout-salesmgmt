@@ -8,5 +8,5 @@ assert.equal(R.key({region:'옥계동',address:'구미시 옥계동'},features,'
 assert.equal(R.key({region:'양포동',address:'구미시',lng:129.5,lat:36.5},features,'region'),'구미시 구포동');
 assert.equal(R.key({region:'석적읍',address:'칠곡군 석적읍'},features,'zone'),'구미 외 지역');
 assert.equal(R.key({region:'지역 미확인'},features,'zone'),'지역 미확인');
-assert.equal(R.outlines(features.slice(0,2)).length,6);
+assert.equal(R.outlines(features.slice(0,2)).reduce((n,p)=>n+p.length-1,0),6);
 console.log('Region geometry tests passed');

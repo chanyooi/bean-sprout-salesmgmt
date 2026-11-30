@@ -52,7 +52,25 @@
        if(edges.has(k))edges.delete(k);else edges.set(k,[a,b]);
      }
    }
-   return [...edges.values()];
+   // Join consecutive exterior edges into paths, rather than creating a map overlay per segment.
+   const adjacency=new Map();
+   for(const [id,[a,b]] of edges){
+     for(const p of [a,b]){const k=point(p);if(!adjacency.has(k))adjacency.set(k,[]);adjacency.get(k).push(id);}
+   }
+   const used=new Set(),paths=[];
+   function walk(id,start){
+     const line=[start];let current=start;
+     while(id&&!used.has(id)){
+       used.add(id);const [a,b]=edges.get(id);current=point(a)===point(current)?b:a;line.push(current);
+       id=(adjacency.get(point(current))||[]).find(x=>!used.has(x));
+     }
+     return line;
+   }
+   for(const [id,[a,b]] of edges)if(!used.has(id)){
+     const start=(adjacency.get(point(a))||[]).length===1?a:b;
+     paths.push(walk(id,start));
+   }
+   return paths;
  }
  const api={zones,names,aliases,byName,polygons,contains,district,key,featureKey,outlines};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.SongcheonRegions=api;
