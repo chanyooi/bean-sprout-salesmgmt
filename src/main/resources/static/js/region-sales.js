@@ -4,26 +4,97 @@ const rows=(window.regionSalesRows||[]).map(r=>({...r,current:Number(r.current),
 const $=id=>document.getElementById(id),number=n=>n==null?'—':Math.round(n).toLocaleString('ko-KR')+'원',delta=r=>r.previous==null?null:r.current-r.previous,tone=n=>n==null||n===0?'flat':n>0?'up':'down',signed=n=>n==null?'—':(n>0?'+':'')+number(n),change=r=>r.previous==null?'—':r.previous===0?(r.current>0?'신규 매출':'—'):r.previous<0?'—':((r.current-r.previous)/r.previous*100).toFixed(1)+'%',valid=r=>r.lat!=null&&r.lng!=null&&Number(r.lat)>=33&&Number(r.lat)<=39&&Number(r.lng)>=124&&Number(r.lng)<=132;
 function parse(address){const a=(address||'').trim();if(!a)return '지역 미등록';const m=a.match(/(?:^|\s|\()([가-힣0-9]+(?:읍|면|동))(?=\s|\(|\)|,|$)/);return m?m[1]:'지역 미확인';}
 rows.forEach(r=>{r.region=r.savedRegion||parse(r.address);r.status=r.savedRegion?'저장됨':'';});
-let selected=null,mode='region',map=null,markers=[];
+let selected=null,mode='zone',map=null,markers=[],shapes=[],boundaries=[],boundaryReady=false;
+const R=window.SongcheonRegions;
+const groupMode=()=>mode==='zone'?'zone':'region';
+const groupKey=r=>R.key(r,boundaries,groupMode());
+const displayKey=k=>k.startsWith('구미시 ')?k.slice(4):k;
 const make=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;};
-function groups(){const g=new Map();rows.forEach(r=>{if(!g.has(r.region))g.set(r.region,{name:r.region,current:0,previous:r.previous==null?null:0,rows:[]});const a=g.get(r.region);a.current+=r.current;if(a.previous!==null)a.previous+=r.previous||0;a.rows.push(r);});return [...g.values()].sort((a,b)=>b.current-a.current);}
+function groups(){
+ const g=new Map();
+ if(mode==='zone')for(const name of R.names)g.set(name,{name,current:0,previous:rows.some(r=>r.previous!==null)?0:null,rows:[]});
+ rows.forEach(r=>{const name=groupKey(r);if(!g.has(name))g.set(name,{name,current:0,previous:r.previous==null?null:0,rows:[]});const a=g.get(name);a.current+=r.current;if(a.previous!==null)a.previous+=r.previous||0;a.rows.push(r);});
+ return [...g.values()].sort((a,b)=>mode==='zone'?(R.names.indexOf(a.name)+1||99)-(R.names.indexOf(b.name)+1||99):b.current-a.current);
+}
 function render(){
 const list=groups(),total=rows.reduce((a,r)=>a+r.current,0),comparable=rows.some(r=>r.previous!==null),actual=list.filter(g=>!g.name.startsWith('지역 미'));
 const kpis=[['매출',number(total)],['증가 지역',comparable?actual.filter(r=>delta(r)>0).length+'곳':'—'],['감소 지역',comparable?actual.filter(r=>delta(r)<0).length+'곳':'—'],['지역 미확인',rows.filter(r=>r.region.startsWith('지역 미')).length+'곳']];
 $('region-kpis').replaceChildren(...kpis.map(([label,value])=>{const card=make('div','','region-kpi');card.append(make('span',label),make('strong',value));return card;}));
 const tbody=$('region-groups');tbody.replaceChildren();
-list.forEach(g=>{const tr=document.createElement('tr');tr.dataset.region=g.name;if(g.name===selected)tr.className='selected';const button=make('button',g.name,'secondary-button');button.type='button';const first=document.createElement('td');first.append(button);tr.append(first);[number(g.current),number(g.previous),signed(delta(g)),change(g),g.rows.length+'곳'].forEach((v,i)=>tr.append(make('td',v,i===2||i===3?tone(delta(g)):'')));tr.onclick=()=>{selected=g.name;render();};tbody.append(tr);});
-const filtered=rows.filter(r=>!selected||r.region===selected),sort=$('region-sort').value;
-filtered.sort((a,b)=>sort==='sales'?b.current-a.current:sort==='down'?(delta(a)??0)-(delta(b)??0):(delta(b)??0)-(delta(a)??0));$('region-title').textContent=selected?selected+' 거래처':'거래처별 매출';
-const body=$('region-vendors');body.replaceChildren();filtered.forEach(r=>{const tr=document.createElement('tr');[r.name,r.region,number(r.current),number(r.previous),signed(delta(r)),change(r),String(r.orders)].forEach((v,i)=>tr.append(make('td',v,i===4||i===5?tone(delta(r)):'')));const cell=make('td','','region-address-cell');cell.append(make('div',r.address||'주소 미등록'));if(r.status)cell.append(make('div',r.status,'region-row-status'));const edit=make('button','지역 설정','secondary-button');edit.type='button';edit.onclick=()=>editRegion(r);cell.append(edit);tr.append(cell);body.append(tr);});
-if(!filtered.length){const tr=document.createElement('tr'),td=make('td','매출 데이터 없음');td.colSpan=8;tr.append(td);body.append(tr);}try{draw(list);}catch(e){$('region-map-error').hidden=false;}
+list.forEach(g=>{const tr=document.createElement('tr');tr.dataset.region=g.name;if(g.name===selected)tr.className='selected';const button=make('button',displayKey(g.name),'secondary-button');button.type='button';const first=document.createElement('td');first.append(button);tr.append(first);[number(g.current),number(g.previous),signed(delta(g)),change(g),g.rows.length+'곳'].forEach((v,i)=>tr.append(make('td',v,i===2||i===3?tone(delta(g)):'')));tr.onclick=()=>{selected=g.name;render();};tbody.append(tr);});
+const filtered=rows.filter(r=>!selected||groupKey(r)===selected),sort=$('region-sort').value;
+filtered.sort((a,b)=>sort==='sales'?b.current-a.current:sort==='down'?(delta(a)??0)-(delta(b)??0):(delta(b)??0)-(delta(a)??0));$('region-title').textContent=selected?displayKey(selected)+' 거래처':'거래처별 매출';
+const body=$('region-vendors');body.replaceChildren();filtered.forEach(r=>{const tr=document.createElement('tr');[r.name,displayKey(R.key(r,boundaries,'region')),number(r.current),number(r.previous),signed(delta(r)),change(r),String(r.orders)].forEach((v,i)=>tr.append(make('td',v,i===4||i===5?tone(delta(r)):'')));const cell=make('td','','region-address-cell');cell.append(make('div',r.address||'주소 미등록'));if(r.status)cell.append(make('div',r.status,'region-row-status'));const edit=make('button','지역 설정','secondary-button');edit.type='button';edit.onclick=()=>editRegion(r);cell.append(edit);tr.append(cell);body.append(tr);});
+if(!filtered.length){const tr=document.createElement('tr'),td=make('td','매출 데이터 없음');td.colSpan=8;tr.append(td);body.append(tr);}renderMapSummary(list);try{draw(list);}catch(e){$('region-map-error').hidden=false;}
+}
+function choose(name){selected=selected===name?null:name;render();}
+function renderMapSummary(list){
+ const summary=$('region-map-summary');summary.replaceChildren();
+ const heading=make('div',mode==='zone'?'5개 권역 매출 증감':'지역별 매출 증감','region-summary-heading');summary.append(heading);
+ const entries=mode==='zone'?list:[...list].sort((a,b)=>Math.abs(delta(b)||0)-Math.abs(delta(a)||0));
+ entries.forEach(g=>{
+   const button=make('button','','region-summary-row'+(selected===g.name?' is-selected':''));button.type='button';
+   const name=make('span',displayKey(g.name),'region-summary-name');
+   const value=make('strong',delta(g)==null?'—':signed(delta(g)),tone(delta(g)));
+   const detail=make('span',number(g.current)+' · '+change(g),'region-summary-detail');
+   button.append(name,value,detail);button.onclick=()=>choose(g.name);summary.append(button);
+ });
 }
 function draw(list){
-$('region-map-count').textContent='지도 '+rows.filter(valid).length+'/'+rows.length+'곳';if(!map)return;markers.forEach(m=>m.setMap(null));markers=[];
-const points=mode==='vendor'?rows.filter(valid).map(r=>({...r,label:r.name})):list.filter(g=>!g.name.startsWith('지역 미')).map(g=>{const p=g.rows.filter(valid);return {...g,region:g.name,label:g.name,lat:p.length?p.reduce((a,r)=>a+Number(r.lat),0)/p.length:null,lng:p.length?p.reduce((a,r)=>a+Number(r.lng),0)/p.length:null};}).filter(valid);
-points.filter(p=>!selected||p.region===selected).forEach(p=>{const label=make('span',p.label+' '+(delta(p)==null?number(p.current):signed(delta(p))),'region-map-pin '+tone(delta(p)));const marker=new naver.maps.Marker({map,position:new naver.maps.LatLng(Number(p.lat),Number(p.lng)),icon:{content:label.outerHTML,anchor:new naver.maps.Point(30,15)}});naver.maps.Event.addListener(marker,'click',()=>{selected=p.region;render();});markers.push(marker);});
+ $('region-map-count').textContent=mode==='vendor'?'지도 '+rows.filter(valid).length+'/'+rows.length+'곳':'';
+ if(!map)return;
+ markers.forEach(m=>m.setMap(null));markers=[];shapes.forEach(s=>s.setMap(null));shapes=[];
+ if(mode==='vendor'){
+   rows.filter(r=>valid(r)&&(!selected||groupKey(r)===selected)).forEach(r=>{
+     const color=delta(r)==null||delta(r)===0?'#64748b':delta(r)>0?'#13865c':'#c43d4d';
+     const dot=make('span','','region-vendor-dot');dot.style.backgroundColor=color;
+     const marker=new naver.maps.Marker({map,position:new naver.maps.LatLng(Number(r.lat),Number(r.lng)),title:r.name+' '+signed(delta(r)),icon:{content:dot.outerHTML,anchor:new naver.maps.Point(6,6)}});
+     naver.maps.Event.addListener(marker,'click',()=>choose(groupKey(r)));markers.push(marker);
+   });return;
+ }
+ if(!boundaryReady)return;
+ const sales=new Map(list.map(g=>[g.name,g]));
+ const max=Math.max(1,...list.map(g=>Math.abs(delta(g)||0)));
+ const getColor=g=>!g||!g.rows.length||delta(g)==null||delta(g)===0?'#94a3b8':delta(g)>0?'#15865f':'#c53b4c';
+ const getOpacity=g=>!g||!g.rows.length||delta(g)==null?0.10:delta(g)===0?0.18:0.28+0.49*Math.sqrt(Math.abs(delta(g))/max);
+ const activeDistricts=new Set(rows.map(r=>R.district(r,boundaries)?.properties.key).filter(Boolean));
+ const visible=boundaries.filter(f=>f.properties.city==='구미시'||activeDistricts.has(f.properties.key));
+ for(const f of visible){
+   const key=R.featureKey(f,mode),g=sales.get(key),color=getColor(g),opacity=getOpacity(g);
+   for(const poly of R.polygons(f)){
+     const paths=poly.map(ring=>ring.map(p=>new naver.maps.LatLng(p[1],p[0])));
+     const shape=new naver.maps.Polygon({map,paths,fillColor:color,fillOpacity:selected&&selected!==key?opacity*0.35:opacity,strokeColor:mode==='zone'?color:'#ffffff',strokeOpacity:mode==='zone'?0:0.9,strokeWeight:mode==='zone'?0:1,clickable:true});
+     naver.maps.Event.addListener(shape,'click',()=>choose(key));
+     naver.maps.Event.addListener(shape,'mouseover',()=>{if(g){$('region-boundary-status').textContent=displayKey(key)+' · '+signed(delta(g))+' · '+change(g);}});
+     shapes.push(shape);
+   }
+ }
+ // Group outlines from shared boundary segments; one color per group, not a set of text pins.
+ if(mode==='zone'){
+   for(const name of R.names){
+     const set=visible.filter(f=>R.featureKey(f,mode)===name);
+     for(const line of R.outlines(set)){
+       const shape=new naver.maps.Polyline({map,path:line.map(p=>new naver.maps.LatLng(p[1],p[0])),strokeColor:getColor(sales.get(name)),strokeOpacity:0.75,strokeWeight:2,clickable:false});
+       shapes.push(shape);
+     }
+   }
+ }
 }
-$('region-clear').onclick=()=>{selected=null;render();};$('region-sort').onchange=render;document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;document.querySelectorAll('[data-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));render();});
+async function loadBoundaries(){
+ const status=$('region-boundary-status');status.textContent='경계 불러오는 중';
+ try{
+   const response=await fetch('/region-sales/boundaries',{credentials:'same-origin',headers:{Accept:'application/json'}});
+   if(!response.ok)throw new Error('HTTP '+response.status);
+   const data=await response.json();
+   if(!Array.isArray(data.features)||!data.features.length)throw new Error('경계 없음');
+   boundaries=data.features;boundaryReady=true;selected=null;status.textContent='';render();
+   try{fitLocated();}catch(e){}
+ }catch(e){
+   status.textContent='경계 자료를 불러오지 못했습니다. ';
+   const b=make('button','다시 불러오기','secondary-button');b.type='button';b.onclick=loadBoundaries;status.append(b);
+ }
+}
+$('region-clear').onclick=()=>{selected=null;render();};$('region-sort').onchange=render;document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;selected=null;document.querySelectorAll('[data-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));render();});
 function fitLocated(){
  const located=rows.filter(valid);if(!map||!located.length)return;
  if(located.length===1){map.setCenter(new naver.maps.LatLng(Number(located[0].lat),Number(located[0].lng)));return;}
@@ -112,5 +183,5 @@ function initMap(){
  catch(e){map=null;$('region-map-error').hidden=false;return;}
  try{fitLocated();}catch(e){}
 }
-initMap();render();resolveLocations();
+initMap();render();loadBoundaries();resolveLocations();
 })();

@@ -33,6 +33,13 @@ jobs:
       - name: Check personal expense categorization JavaScript syntax
         run: node --check src/main/resources/static/js/personal-ledger-expense.js
 
+      - name: Check regional map and grouping
+        run: |
+          node --check src/main/resources/static/js/region-sales.js
+          node src/test/js/region-geometry.test.js
+          curl --fail --silent --show-error --retry 2 --max-time 45 'https://raw.githubusercontent.com/KnellBalm/kr-admin-geojson/3a859f2a45be8acf8237d9eefd9565f99cc603da/emd.geojson' -o /tmp/songcheon-boundaries.json
+          node -e "const d=require('/tmp/songcheon-boundaries.json'); const r=require('./src/main/resources/static/js/region-geometry.js'); const n=new Set(d.features.filter(f=>f.properties.SGG_NM==='구미시').map(f=>f.properties.EMD_KOR_NM)); for(const name of Object.values(r.zones).flat()) if(!n.has(name)) throw Error('Missing boundary: '+name); console.log('All 38 Gumi districts present in upstream data');"
+
       - name: Run tests
         run: |
           chmod +x gradlew
