@@ -30,13 +30,13 @@ if(!filtered.length){const tr=document.createElement('tr'),td=make('td','매출 
 function choose(name){selected=selected===name?null:name;render();}
 function renderMapSummary(list){
  const summary=$('region-map-summary');summary.replaceChildren();
- const heading=make('div',mode==='zone'?'5개 권역 매출 증감':'지역별 매출 증감','region-summary-heading');summary.append(heading);
+ const heading=make('div',(mode==='zone'?'5개 권역':'지역별')+' · '+$('region-compare').selectedOptions[0].textContent,'region-summary-heading');summary.append(heading);
  const entries=mode==='zone'?list:[...list].sort((a,b)=>Math.abs(delta(b)||0)-Math.abs(delta(a)||0));
  entries.forEach(g=>{
    const button=make('button','','region-summary-row'+(selected===g.name?' is-selected':''));button.type='button';
    const name=make('span',displayKey(g.name),'region-summary-name');
    const value=make('strong',delta(g)==null?'—':signed(delta(g)),tone(delta(g)));
-   const detail=make('span',number(g.current)+' · '+change(g),'region-summary-detail');
+   const detail=make('span','매출 '+number(g.current)+' · '+change(g),'region-summary-detail');
    button.append(name,value,detail);button.onclick=()=>choose(g.name);summary.append(button);
  });
 }
@@ -73,9 +73,30 @@ function draw(list){
  if(mode==='zone'){
    for(const name of R.names){
      const set=visible.filter(f=>R.featureKey(f,mode)===name);
-     for(const line of R.outlines(set)){
-       const shape=new naver.maps.Polyline({map,path:line.map(p=>new naver.maps.LatLng(p[1],p[0])),strokeColor:getColor(sales.get(name)),strokeOpacity:0.75,strokeWeight:2,clickable:false});
-       shapes.push(shape);
+     const lines=R.outlines(set);
+     for(const line of lines){
+       const path=line.map(p=>new naver.maps.LatLng(p[1],p[0]));
+       for(const [strokeColor,strokeWeight,zIndex] of [['#ffffff',6,100],['#26374a',3,101]]){
+         shapes.push(new naver.maps.Polyline({map,path,strokeColor,strokeOpacity:1,strokeWeight,zIndex,clickable:false}));
+       }
+     }
+     const anchorName={'봉곡권':'봉곡동','옥계권':'옥계동','공단권':'공단동','상모권':'상모동','송정·형곡권':'형곡동'}[name];
+     const anchor=set.find(f=>f.properties.name===anchorName);
+     if(anchor){
+       const p=R.polygons(anchor).map(p=>p[0]).sort((a,b)=>b.length-a.length)[0];
+       const xs=p.map(q=>q[0]),ys=p.map(q=>q[1]);
+       const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+       let best=null,dist=Infinity;
+       for(let i=1;i<20;i++)for(let j=1;j<20;j++){
+         const x=x0+(x1-x0)*i/20,y=y0+(y1-y0)*j/20;
+         const d=(i-10)**2+(j-10)**2;
+         if(d<dist&&R.contains(anchor,x,y)){best=[x,y];dist=d;}
+       }
+       if(best){
+         const g=sales.get(name),label=make('span',name+' '+signed(delta(g)),'region-zone-label '+tone(delta(g)));
+         const marker=new naver.maps.Marker({map,position:new naver.maps.LatLng(best[1],best[0]),icon:{content:label.outerHTML,anchor:new naver.maps.Point(65,15)},zIndex:200});
+         naver.maps.Event.addListener(marker,'click',()=>choose(name));markers.push(marker);
+       }
      }
    }
  }
