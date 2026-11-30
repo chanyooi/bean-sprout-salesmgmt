@@ -33,6 +33,11 @@ jobs:
       - name: Check personal expense categorization JavaScript syntax
         run: node --check src/main/resources/static/js/personal-ledger-expense.js
 
+      - name: Check regional map and grouping
+        run: |
+          node --check src/main/resources/static/js/region-sales.js
+          node src/test/js/region-geometry.test.js
+
       - name: Run tests
         run: |
           chmod +x gradlew

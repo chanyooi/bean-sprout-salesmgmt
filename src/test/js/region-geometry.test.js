@@ -1,0 +1,12 @@
+const assert=require('node:assert/strict');
+const R=require('../../main/resources/static/js/region-geometry.js');
+const names=Object.values(R.zones).flat();
+assert.equal(names.length,38);assert.equal(new Set(names).size,38);
+const f=(city,name,x,admin='')=>({properties:{city,name,admin,key:city+' '+name},geometry:{type:'Polygon',coordinates:[[[x,36],[x+1,36],[x+1,37],[x,37],[x,36]]]}});
+const features=[f('구미시','옥계동',128,'양포동'),f('구미시','구포동',129,'양포동'),f('칠곡군','석적읍',130)];
+assert.equal(R.key({region:'옥계동',address:'구미시 옥계동'},features,'zone'),'옥계권');
+assert.equal(R.key({region:'양포동',address:'구미시',lng:129.5,lat:36.5},features,'region'),'구미시 구포동');
+assert.equal(R.key({region:'석적읍',address:'칠곡군 석적읍'},features,'zone'),'구미 외 지역');
+assert.equal(R.key({region:'지역 미확인'},features,'zone'),'지역 미확인');
+assert.equal(R.outlines(features.slice(0,2)).length,6);
+console.log('Region geometry tests passed');
