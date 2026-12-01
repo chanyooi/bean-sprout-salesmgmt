@@ -1,6 +1,7 @@
 package com.example.salesmgmt.service;
 
 import com.example.salesmgmt.entity.SalesItemEntity;
+import com.example.salesmgmt.entity.VendorEntity;
 import com.example.salesmgmt.entity.VendorHistoricalMonthlySpendEntity;
 import com.example.salesmgmt.repository.SalesItemRepository;
 import com.example.salesmgmt.repository.VendorHistoricalMonthlySpendRepository;
@@ -43,6 +44,7 @@ public class VendorDetailService {
                         "거래처를 찾을 수 없습니다."
                 ));
 
+        boolean payable = isPayableVendor(vendor);
         int selectedYear = selectedMonth.getYear();
         YearMonth comparisonStartMonth = YearMonth.of(selectedYear - 1, 1);
         YearMonth comparisonEndMonth = YearMonth.of(selectedYear, 12);
@@ -82,9 +84,10 @@ public class VendorDetailService {
         Map<YearMonth, BigDecimal> manualAmounts = new LinkedHashMap<>();
         for (VendorHistoricalMonthlySpendEntity row : historical) {
             YearMonth month = YearMonth.from(row.getSpendMonth());
-            manualAmounts.put(month, row.getAmount());
+            BigDecimal amount = historicalAmount(row.getAmount(), payable);
+            manualAmounts.put(month, amount);
             if (month.isBefore(SYSTEM_START_MONTH)) {
-                totals.put(month, row.getAmount());
+                totals.put(month, amount);
             }
         }
 
@@ -135,8 +138,8 @@ public class VendorDetailService {
                     amount,
                     manualAmounts.containsKey(month),
                     month.isBefore(SYSTEM_START_MONTH),
-                    growthRate(amount, previousMonthAmount),
-                    growthRate(amount, previousYearAmount)
+                    growthRate(amount, previousMonthAmount, payable),
+                    growthRate(amount, previousYearAmount, payable)
             ));
         }
 
@@ -169,13 +172,27 @@ public class VendorDetailService {
                 selectedTotal,
                 yearTotal,
                 selectedOrderCount,
-                selectedMonth.isBefore(SYSTEM_START_MONTH)
+                selectedMonth.isBefore(SYSTEM_START_MONTH),
+                payable
         );
+    }
+
+    static boolean isPayableVendor(VendorEntity vendor) {
+        return containsPalgong(vendor.getInputName()) || containsPalgong(vendor.getStatementName());
+    }
+
+    private static boolean containsPalgong(String name) {
+        return name != null && name.contains("팔공");
+    }
+
+    static BigDecimal historicalAmount(BigDecimal amount, boolean payable) {
+        return payable ? amount.abs().negate() : amount;
     }
 
     private BigDecimal growthRate(
             BigDecimal currentAmount,
-            BigDecimal comparisonAmount
+            BigDecimal comparisonAmount,
+            boolean payable
     ) {
         if (comparisonAmount == null || comparisonAmount.signum() == 0) {
             return null;
@@ -185,6 +202,12 @@ public class VendorDetailService {
                 ? BigDecimal.ZERO
                 : currentAmount;
 
+        if (payable) {
+            // Compare net expenditure rather than signed ledger values.
+            return comparisonAmount.subtract(safeCurrent)
+                    .multiply(BigDecimal.valueOf(100))
+                    .divide(comparisonAmount.abs(), 1, RoundingMode.HALF_UP);
+        }
         return safeCurrent
                 .subtract(comparisonAmount)
                 .multiply(BigDecimal.valueOf(100))
@@ -205,8 +228,8 @@ public class VendorDetailService {
                     "2026년 7월부터는 업로드된 장부 금액을 사용합니다. 2026년 6월 이전만 직접 등록할 수 있습니다."
             );
         }
-        if (amount == null || amount.signum() < 0) {
-            throw new IllegalArgumentException("사용금액은 0원 이상으로 입력해주세요.");
+        if (amount == null) {
+            throw new IllegalArgumentException("금액을 입력해주세요.");
         }
 
         var vendor = vendorRepository.findById(vendorId)
@@ -214,16 +237,21 @@ public class VendorDetailService {
                         "거래처를 찾을 수 없습니다."
                 ));
 
+        boolean payable = isPayableVendor(vendor);
+        if (!payable && amount.signum() < 0) {
+            throw new IllegalArgumentException("사용금액은 0원 이상으로 입력해주세요.");
+        }
+        BigDecimal signedAmount = historicalAmount(amount, payable);
         LocalDate spendMonth = month.atDay(1);
         VendorHistoricalMonthlySpendEntity entity = historicalSpendRepository
                 .findByVendor_IdAndSpendMonth(vendorId, spendMonth)
                 .orElseGet(() -> new VendorHistoricalMonthlySpendEntity(
                         vendor,
                         spendMonth,
-                        amount
+                        signedAmount
                 ));
 
-        entity.updateAmount(amount);
+        entity.updateAmount(signedAmount);
         historicalSpendRepository.save(entity);
     }
 
@@ -238,7 +266,8 @@ public class VendorDetailService {
             BigDecimal selectedTotal,
             BigDecimal yearTotal,
             long selectedOrderCount,
-            boolean historicalMonth
+            boolean historicalMonth,
+            boolean payable
     ) {}
 
     public record MonthlySpendRow(
