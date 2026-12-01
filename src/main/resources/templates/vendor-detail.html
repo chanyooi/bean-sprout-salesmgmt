@@ -11,7 +11,7 @@
     <link rel="stylesheet" th:href="@{/css/vendor-order-calendar.css(v=20260827_1)}">
     <link rel="stylesheet" th:href="@{/css/vendor-order-calendar-readability.css(v=20260827_1)}">
     <link rel="stylesheet" th:href="@{/css/vendor-detail-mobile-polish.css(v=20260827_1)}">
-    <link rel="stylesheet" th:href="@{/css/sales-trend.css(v=20261021_1)}">
+    <link rel="stylesheet" th:href="@{/css/sales-trend.css(v=20261201_signed)}">
     <link rel="stylesheet" th:href="@{/css/songcheon-ui.css(v=20261126_headings)}">
 </head>
 <body>
@@ -112,11 +112,11 @@
     </section>
 
 
-    <section class="v2-panel sales-trend-panel" aria-label="거래처 월별 매출 추이">
+    <section class="v2-panel sales-trend-panel" th:attr="aria-label=${detail.payable ? '거래처 월별 지급액 추이' : '거래처 월별 매출 추이'}">
         <div class="sales-trend-heading">
-            <div><h2 th:text="|${selectedYear}년 월별 매출 추이|">월별 매출 추이</h2><p>월별 금액의 증가와 감소를 확인하세요.</p></div>
+            <div><h2 th:text="|${selectedYear}년 월별 ${detail.payable ? '지급액' : '매출'} 추이|">월별 매출 추이</h2><p th:text="${detail.payable ? '지급액은 음수, 반환 차감액은 양수로 표시됩니다.' : '월별 금액의 증가와 감소를 확인하세요.'}"></p></div>
         </div>
-        <div class="sales-trend-chart" data-sales-trend="line">
+        <div class="sales-trend-chart" th:attr="data-sales-trend=${detail.payable ? 'bar' : 'line'},data-payable=${detail.payable}">
             <div class="sales-trend-data" th:each="point : ${detail.monthlySpend}"
                  th:data-label="${point.month}" th:data-amount="${point.amount}"></div>
         </div>
@@ -149,8 +149,8 @@
             <section class="v2-panel">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px">
                     <div>
-                        <h2 style="margin-bottom:3px" th:text="|${selectedYear}년 월별 사용 금액|">2026년 월별 사용 금액</h2>
-                        <span style="font-size:12px;color:#8b95a1" th:text="|연간 합계 ${#numbers.formatDecimal(detail.yearTotal,0,'COMMA',0,'POINT')}원|">연간 합계</span>
+                        <h2 style="margin-bottom:3px" th:text="|${selectedYear}년 월별 ${detail.payable ? '지급액' : '사용 금액'}|">2026년 월별 사용 금액</h2>
+                        <span style="font-size:12px;color:#8b95a1" th:text="|${detail.payable ? '연간 지급액' : '연간 합계'} ${#numbers.formatDecimal(detail.yearTotal,0,'COMMA',0,'POINT')}원|">연간 합계</span>
                     </div>
                     <div class="month-nav">
                         <a th:href="@{/vendor-management/{id}(id=${detail.vendorId},year=${previousYear},month=${selectedMonth})}">‹ <span th:text="${previousYear}">2025</span></a>
@@ -163,7 +163,7 @@
                        th:href="@{/vendor-management/{id}(id=${detail.vendorId},month=${row.month})}"
                        th:classappend="${row.month == selectedMonth} ? ' active'">
                         <span th:text="|${row.monthNumber}월|">8월</span>
-                        <strong th:text="|${#numbers.formatDecimal(row.amount,0,'COMMA',0,'POINT')}원|">0원</strong>
+                        <strong th:style="${row.amount.signum() < 0 ? 'color:#b94848' : ''}" th:text="|${#numbers.formatDecimal(row.amount,0,'COMMA',0,'POINT')}원|">0원</strong>
                         <small style="font-size:10px;color:#8b95a1;line-height:1.45">
                             <span th:if="${row.monthOverMonthGrowth != null}"
                                   th:text="|전월 ${row.monthOverMonthGrowth.signum() > 0 ? '+' : ''}${row.monthOverMonthGrowth.stripTrailingZeros().toPlainString()}%|">전월 +0%</span>
@@ -176,14 +176,14 @@
                 </div>
 
                 <div style="margin-top:18px;padding-top:16px;border-top:1px solid #f2f4f6">
-                    <strong style="display:block;margin-bottom:8px">2026년 6월 이전 사용금액 직접 등록</strong>
+                    <strong style="display:block;margin-bottom:8px" th:text="${detail.payable ? '2026년 6월 이전 지급액 직접 등록' : '2026년 6월 이전 사용금액 직접 등록'}">2026년 6월 이전 사용금액 직접 등록</strong>
                     <form th:action="@{/vendor-management/{vendorId}/historical-spend(vendorId=${detail.vendorId})}" method="post" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
                         <input type="hidden" name="month" th:value="${selectedMonth}">
                         <input type="month" name="historicalMonth" th:value="${historicalDefaultMonth}" max="2026-06" required style="min-height:40px">
-                        <input type="number" name="amount" min="0" step="1" placeholder="그 달 사용금액" required style="min-height:40px;min-width:170px">
+                        <input type="number" name="amount" th:attr="min=${detail.payable ? null : 0}" step="1" th:placeholder="${detail.payable ? '그 달 지급액' : '그 달 사용금액'}" required style="min-height:40px;min-width:170px">
                         <button type="submit" style="min-height:40px">저장</button>
                     </form>
-                    <p style="margin:8px 0 0;color:#8b95a1;font-size:12px">장부 업로드를 시작한 2026년 7월부터는 실제 주문 금액이 자동 집계되고, 그 이전 달만 직접 입력합니다. 같은 달을 다시 저장하면 금액이 수정됩니다.</p>
+                    <p style="margin:8px 0 0;color:#8b95a1;font-size:12px">장부 업로드를 시작한 2026년 7월부터는 실제 주문 금액이 자동 집계되고, 그 이전 달만 직접 입력합니다. 같은 달을 다시 저장하면 금액이 수정됩니다.<span th:if="${detail.payable}"> 팔공 지급액은 입력 부호와 관계없이 음수로 반영됩니다.</span></p>
                 </div>
             </section>
         </div>
@@ -195,8 +195,8 @@
                 <h2 style="margin-bottom:5px" th:text="|${selectedMonth} 일별 주문|">이번 달 주문</h2>
                 <div class="summary-line">
                     <span th:if="${!detail.historicalMonth}" th:text="|주문 ${detail.selectedOrderCount}건|">주문 0건</span>
-                    <span th:if="${detail.historicalMonth}">과거 직접등록 금액</span>
-                    <span th:text="|매출 ${#numbers.formatDecimal(detail.selectedTotal,0,'COMMA',0,'POINT')}원|">매출 0원</span>
+                    <span th:if="${detail.historicalMonth}" th:text="${detail.payable ? '과거 직접등록 지급액' : '과거 직접등록 금액'}">과거 직접등록 금액</span>
+                    <span th:text="|${detail.payable ? '지급액' : '매출'} ${#numbers.formatDecimal(detail.selectedTotal,0,'COMMA',0,'POINT')}원|">매출 0원</span>
                 </div>
             </div>
             <div class="month-nav">
@@ -249,7 +249,7 @@
 <script defer th:src="@{/js/vendor-order-calendar.js(v=20260827_1)}"></script>
 <script defer th:src="@{/js/global-sidebar-and-recovery.js(v=20261125_flat)}"></script>
 <script defer th:src="@{/js/pc-logout-fixed.js(v=20260814_1)}"></script>
-<script defer th:src="@{/js/sales-trend.js(v=20261021_1)}"></script>
+<script defer th:src="@{/js/sales-trend.js(v=20261201_signed)}"></script>
 <script src="https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=iwii3ygty2&submodules=geocoder"></script>
 <script defer th:src="@{/js/vendor-address-location.js(v=20261127_2)}"></script>
 </body>
