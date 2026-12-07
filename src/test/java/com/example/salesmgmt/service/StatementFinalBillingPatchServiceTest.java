@@ -182,4 +182,39 @@ class StatementFinalBillingPatchServiceTest {
             assertEquals(580000d, total.getCell(11).getNumericCellValue());
         }
     }
+
+    @Test
+    void finalBillingUsesExportedDailyAmountsRatherThanDatabaseTotal() throws Exception {
+        try (XSSFWorkbook workbook = new XSSFWorkbook()) {
+            XSSFSheet sheet = workbook.createSheet("선산식자재마트");
+            var monthly = sheet.createRow(13);
+            monthly.createCell(6).setCellValue("이달 합계금");
+            monthly.createCell(8).setCellValue(703000);
+            var label = sheet.createRow(20);
+            label.createCell(6).setCellValue("최종청구금액");
+            sheet.addMergedRegion(new CellRangeAddress(20, 21, 6, 11));
+            var billing = sheet.createRow(22);
+            billing.createCell(6).setCellValue(703000);
+            sheet.addMergedRegion(new CellRangeAddress(22, 25, 6, 11));
+
+            var header = sheet.createRow(27);
+            header.createCell(0).setCellValue("날짜");
+            header.createCell(3).setCellValue("일반콩나물");
+            header.createCell(11).setCellValue("합계");
+            sheet.createRow(28).createCell(11).setCellValue(196000);
+            sheet.createRow(37).createCell(11).setCellValue(109000);
+            sheet.createRow(44).createCell(11).setCellFormula("202000");
+            sheet.createRow(50).createCell(11).setCellValue(190000);
+            var totalRow = sheet.createRow(59);
+            totalRow.createCell(0).setCellValue("합계");
+            totalRow.createCell(11).setCellValue(703000);
+
+            BigDecimal total = StatementFinalBillingPatchService.writeDailyAmountTotal(sheet);
+            assertEquals(697000d, total.doubleValue());
+            assertTrue(StatementFinalBillingPatchService.writeFinalBillingAmount(sheet, total));
+            assertEquals(697000d, totalRow.getCell(11).getNumericCellValue());
+            assertEquals(697000d, monthly.getCell(8).getNumericCellValue());
+            assertEquals(697000d, billing.getCell(6).getNumericCellValue());
+        }
+    }
 }
