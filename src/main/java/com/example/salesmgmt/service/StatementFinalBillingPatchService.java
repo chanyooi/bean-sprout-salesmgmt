@@ -212,6 +212,9 @@ public class StatementFinalBillingPatchService {
         DataFormatter formatter = new DataFormatter(Locale.KOREA);
         int headerRow = -1;
         int dateHeaderRow = -1;
+        int quantityColumn = -1;
+        int priceColumn = -1;
+        int amountColumn = -1;
         for (int i = 0; i <= Math.min(sheet.getLastRowNum(), 80); i++) {
             Row row = sheet.getRow(i);
             if (row == null) {
@@ -220,16 +223,47 @@ public class StatementFinalBillingPatchService {
             String first = normalizeBillingLabel(
                     row.getCell(0) == null ? "" : formatter.formatCellValue(row.getCell(0))
             );
-            if ("콩나물품목".equals(first)
-                    && formattedEquals(row.getCell(1), formatter, "수량")
-                    && formattedEquals(row.getCell(2), formatter, "단가")
-                    && formattedEquals(row.getCell(3), formatter, "금액")) {
-                headerRow = i;
+            if ("콩나물품목".equals(first)) {
+                int q = findColumn(row, formatter, "수량");
+                int p = findColumn(row, formatter, "단가");
+                int a = findColumn(row, formatter, "금액");
+                if (q > 0 && p > q && a > p) {
+                    headerRow = i;
+                    quantityColumn = q;
+                    priceColumn = p;
+                    amountColumn = a;
+                }
             } else if ("날짜".equals(first)) {
                 dateHeaderRow = i;
                 break;
             }
         }
+        if (dateHeaderRow < 0) {
+            return false;
+        }
+
+        // The bottom totals must also be materialized for viewers that do not recalculate.
+        Row dateHeader = sheet.getRow(dateHeaderRow);
+        for (int i = dateHeaderRow + 1; i <= sheet.getLastRowNum(); i++) {
+            Row row = sheet.getRow(i);
+            if (row == null || !formattedEquals(row.getCell(0), formatter, "합계")) {
+                continue;
+            }
+            for (Cell headerCell : dateHeader) {
+                String label = formatter.formatCellValue(headerCell);
+                String item = ItemCatalog.normalizeTemplateLabel(label);
+                if (item != null) {
+                    writeNumericCell(row, headerCell.getColumnIndex(),
+                            quantities.getOrDefault(item, BigDecimal.ZERO));
+                } else if ("합계".equals(normalizeBillingLabel(label))) {
+                    BigDecimal total = amounts.values().stream()
+                            .reduce(BigDecimal.ZERO, BigDecimal::add);
+                    writeNumericCell(row, headerCell.getColumnIndex(), total);
+                }
+            }
+            break;
+        }
+
         if (headerRow < 0 || dateHeaderRow <= headerRow) {
             return false;
         }
@@ -244,17 +278,35 @@ public class StatementFinalBillingPatchService {
                     ? "" : formatter.formatCellValue(row.getCell(0));
             String itemName = ItemCatalog.normalizeTemplateLabel(raw);
             if (itemName != null) {
-                writeSummaryRow(row, itemName, quantities, amounts);
+                writeSummaryRow(row, itemName, quantities, amounts,
+                        quantityColumn, priceColumn, amountColumn);
                 updated = true;
             } else if (normalizeBillingLabel(raw).contains("회수통현황")) {
-                Row returnRow = sheet.getRow(i + 1);
-                if (returnRow != null && i + 1 < dateHeaderRow) {
-                    writeSummaryRow(returnRow, "회수통", quantities, amounts);
+                int returnIndex = i + 1;
+                // The return-container section can have its own vertically merged headings.
+                for (CellRangeAddress region : sheet.getMergedRegions()) {
+                    if (region.isInRange(i, quantityColumn)) {
+                        returnIndex = Math.max(returnIndex, region.getLastRow() + 1);
+                    }
+                }
+                Row returnRow = sheet.getRow(returnIndex);
+                if (returnRow != null && returnIndex < dateHeaderRow) {
+                    writeSummaryRow(returnRow, "회수통", quantities, amounts,
+                            quantityColumn, priceColumn, amountColumn);
                     updated = true;
                 }
             }
         }
         return updated;
+    }
+
+    private static int findColumn(Row row, DataFormatter formatter, String label) {
+        for (Cell cell : row) {
+            if (formattedEquals(cell, formatter, label)) {
+                return cell.getColumnIndex();
+            }
+        }
+        return -1;
     }
 
     private static boolean formattedEquals(Cell cell, DataFormatter formatter, String value) {
@@ -265,7 +317,10 @@ public class StatementFinalBillingPatchService {
             Row row,
             String itemName,
             Map<String, BigDecimal> quantities,
-            Map<String, BigDecimal> amounts
+            Map<String, BigDecimal> amounts,
+            int quantityColumn,
+            int priceColumn,
+            int amountColumn
     ) {
         BigDecimal quantity = quantities.getOrDefault(itemName, BigDecimal.ZERO);
         BigDecimal actual = amounts.getOrDefault(itemName, BigDecimal.ZERO);
@@ -275,9 +330,11 @@ public class StatementFinalBillingPatchService {
                 ? BigDecimal.ZERO
                 : displayed.divide(quantity, 6, RoundingMode.HALF_UP);
 
-        writeNumericCell(row, 1, quantity);
-        writeNumericCell(row, 2, average);
-        writeNumericCell(row, 3, displayed);
+        writeNumericCell(row, quantityColumn, quantity);
+        if (quantity.signum() != 0) {
+            writeNumericCell(row, priceColumn, average);
+        }
+        writeNumericCell(row, amountColumn, displayed);
     }
 
     private static void writeNumericCell(Row row, int column, BigDecimal value) {
