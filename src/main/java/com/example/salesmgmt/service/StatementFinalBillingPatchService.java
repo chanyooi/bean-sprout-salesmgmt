@@ -7,6 +7,7 @@ import com.example.salesmgmt.repository.SalesItemRepository;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.FormulaEvaluator;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
@@ -42,7 +43,7 @@ public class StatementFinalBillingPatchService {
 
     /**
      * 월간 명세서의 '최종 청구금액'을 Excel 수식 재계산에 맡기지 않고
-     * DB에 저장된 실제 lineAmount 합계로 확정해서 기록합니다.
+     * 명세서에 실제 출력된 일별 합계 열의 합으로 확정해서 기록합니다.
      */
     @Transactional(readOnly = true)
     public StatementWorkbookResult patchMonthly(
@@ -139,7 +140,9 @@ public class StatementFinalBillingPatchService {
                 XSSFSheet sheet = workbook.getSheetAt(sheetIndex);
                 List<SalesItemEntity> items = resolver.resolve(sheet.getSheetName());
                 writeItemSummary(sheet, items);
-                writeFinalBillingAmount(sheet, sumLineAmounts(items));
+                BigDecimal displayedTotal = writeDailyAmountTotal(sheet);
+                writeFinalBillingAmount(sheet, displayedTotal != null
+                        ? displayedTotal : sumLineAmounts(items));
             }
 
             // 최종 청구금액 자체는 숫자로 확정하고, 나머지 템플릿 수식은
@@ -153,6 +156,95 @@ public class StatementFinalBillingPatchService {
                     exception
             );
         }
+    }
+
+    /**
+     * 명세서 오른쪽 일별 금액을 직접 합산하고 하단 합계에 확정값을 기록한다.
+     * 일별 합계 열을 확인할 수 없는 기존 양식은 null을 반환한다.
+     */
+    static BigDecimal writeDailyAmountTotal(XSSFSheet sheet) {
+        DataFormatter formatter = new DataFormatter(Locale.KOREA);
+        int headerIndex = -1;
+        int amountColumn = -1;
+        for (int i = 0; i <= Math.min(sheet.getLastRowNum(), 80); i++) {
+            Row row = sheet.getRow(i);
+            if (row == null || !formattedEquals(row.getCell(0), formatter, "날짜")) {
+                continue;
+            }
+            headerIndex = i;
+            int lastItemColumn = 0;
+            for (Cell cell : row) {
+                if (ItemCatalog.normalizeTemplateLabel(formatter.formatCellValue(cell)) != null) {
+                    lastItemColumn = Math.max(lastItemColumn, cell.getColumnIndex());
+                }
+            }
+            for (Cell cell : row) {
+                String label = normalizeBillingLabel(formatter.formatCellValue(cell));
+                if (cell.getColumnIndex() > lastItemColumn
+                        && (label.contains("합계") || label.contains("일계") || label.contains("금액"))) {
+                    amountColumn = cell.getColumnIndex();
+                    break;
+                }
+            }
+            break;
+        }
+        if (headerIndex < 0 || amountColumn < 0) {
+            return null;
+        }
+
+        Row sumRow = null;
+        for (int i = headerIndex + 1; i <= sheet.getLastRowNum(); i++) {
+            Row row = sheet.getRow(i);
+            if (row != null && formattedEquals(row.getCell(0), formatter, "합계")) {
+                sumRow = row;
+                break;
+            }
+        }
+        if (sumRow == null) {
+            return null;
+        }
+
+        BigDecimal total = BigDecimal.ZERO;
+        FormulaEvaluator evaluator = null;
+        for (int i = headerIndex + 1; i < sumRow.getRowNum(); i++) {
+            Row row = sheet.getRow(i);
+            Cell cell = row == null ? null : row.getCell(amountColumn);
+            if (cell == null || cell.getCellType() == CellType.BLANK) {
+                continue;
+            }
+            if (cell.getCellType() == CellType.FORMULA) {
+                if (evaluator == null) {
+                    evaluator = sheet.getWorkbook().getCreationHelper().createFormulaEvaluator();
+                }
+                var value = evaluator.evaluate(cell);
+                if (value != null && value.getCellType() == CellType.NUMERIC) {
+                    total = total.add(BigDecimal.valueOf(value.getNumberValue()));
+                    continue;
+                }
+                if (value != null && value.getCellType() == CellType.STRING
+                        && value.getStringValue().isBlank()) {
+                    continue;
+                }
+            } else if (cell.getCellType() == CellType.NUMERIC) {
+                total = total.add(BigDecimal.valueOf(cell.getNumericCellValue()));
+                continue;
+            } else if (cell.getCellType() == CellType.STRING) {
+                String value = cell.getStringCellValue().trim().replace(",", "");
+                if (value.isBlank()) {
+                    continue;
+                }
+                try {
+                    total = total.add(new BigDecimal(value));
+                    continue;
+                } catch (NumberFormatException ignored) {
+                    // A non-numeric daily amount must not be silently omitted.
+                }
+            }
+            throw new IllegalArgumentException(sheet.getSheetName()
+                    + " 명세서 일별 합계 금액을 읽을 수 없습니다: " + cell.getAddress());
+        }
+        writeNumericCell(sumRow, amountColumn, total);
+        return total;
     }
 
     private List<SalesItemEntity> billingItems(
