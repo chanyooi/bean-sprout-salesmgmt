@@ -124,4 +124,62 @@ class StatementFinalBillingPatchServiceTest {
             assertEquals(3000d, returnRow.getCell(2).getNumericCellValue());
         }
     }
+
+    @Test
+    void writesMergedSunsanLayoutAndAllTotalsWithoutExcelRecalculation() throws Exception {
+        try (XSSFWorkbook workbook = new XSSFWorkbook()) {
+            XSSFSheet sheet = workbook.createSheet("선산식자재마트");
+            var header = sheet.createRow(4);
+            header.createCell(0).setCellValue("콩나물품목");
+            header.createCell(2).setCellValue("수량");
+            header.createCell(3).setCellValue("단가");
+            header.createCell(4).setCellValue("금액");
+            sheet.addMergedRegion(new CellRangeAddress(4, 5, 0, 1));
+            var general = sheet.createRow(8);
+            general.createCell(0).setCellValue("일반콩나물");
+            general.createCell(2).setCellFormula("SUM(D29:D59)");
+            general.createCell(3).setCellValue(13000);
+            general.createCell(4).setCellFormula("C9*D9");
+            var returnHeader = sheet.createRow(18);
+            returnHeader.createCell(0).setCellValue("회수통현황");
+            returnHeader.createCell(2).setCellValue("수량");
+            sheet.addMergedRegion(new CellRangeAddress(18, 21, 0, 1));
+            sheet.addMergedRegion(new CellRangeAddress(18, 19, 2, 2));
+            var returns = sheet.createRow(20);
+            returns.createCell(2).setCellFormula("SUM(F29:F59)");
+            returns.createCell(3).setCellValue(3000);
+            returns.createCell(4).setCellFormula("C21*D21");
+            var net = sheet.createRow(22);
+            net.createCell(3).setCellFormula("E9-E21");
+            sheet.addMergedRegion(new CellRangeAddress(22, 25, 3, 5));
+            var label = sheet.createRow(24);
+            label.createCell(0).setCellValue("이달 합계금");
+            sheet.addMergedRegion(new CellRangeAddress(24, 25, 0, 2));
+            var daily = sheet.createRow(27);
+            daily.createCell(0).setCellValue("날짜");
+            daily.createCell(3).setCellValue("일반콩나물");
+            daily.createCell(5).setCellValue("회수통");
+            daily.createCell(11).setCellValue("합계");
+            var total = sheet.createRow(59);
+            total.createCell(0).setCellValue("합계");
+            total.createCell(3).setCellFormula("SUM(D29:D59)");
+            total.createCell(5).setCellFormula("SUM(F29:F59)");
+            total.createCell(11).setCellFormula("SUM(L29:L59)");
+
+            assertTrue(StatementFinalBillingPatchService.writeItemSummaryValues(
+                    sheet, Map.of("일반콩나물", new BigDecimal("64"), "회수통", new BigDecimal("84")),
+                    Map.of("일반콩나물", new BigDecimal("832000"), "회수통", new BigDecimal("-252000"))
+            ));
+            StatementFinalBillingPatchService.writeFinalBillingAmount(sheet, new BigDecimal("580000"));
+            assertEquals(64d, general.getCell(2).getNumericCellValue());
+            assertEquals(832000d, general.getCell(4).getNumericCellValue());
+            assertEquals(84d, returns.getCell(2).getNumericCellValue());
+            assertEquals(252000d, returns.getCell(4).getNumericCellValue());
+            assertEquals(580000d, net.getCell(3).getNumericCellValue());
+            assertEquals(CellType.NUMERIC, total.getCell(11).getCellType());
+            assertEquals(64d, total.getCell(3).getNumericCellValue());
+            assertEquals(84d, total.getCell(5).getNumericCellValue());
+            assertEquals(580000d, total.getCell(11).getNumericCellValue());
+        }
+    }
 }
