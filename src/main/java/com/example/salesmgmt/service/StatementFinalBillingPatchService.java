@@ -452,6 +452,21 @@ public class StatementFinalBillingPatchService {
             }
         }
 
+        // Some templates split the label across two rows but merge the value
+        // vertically from the first row. Resolve the visible cell's actual anchor.
+        for (CellRangeAddress region : sheet.getMergedRegions()) {
+            if (region.isInRange(labelRow.getRowNum(), firstValueColumn)) {
+                Row anchorRow = sheet.getRow(region.getFirstRow());
+                if (anchorRow != null) {
+                    Cell anchor = anchorRow.getCell(region.getFirstColumn());
+                    if (anchor != null && (anchor.getCellType() == CellType.FORMULA
+                            || anchor.getCellType() == CellType.NUMERIC)) {
+                        return anchor;
+                    }
+                }
+            }
+        }
+
         int maxColumn = Math.max(
                 Math.max(labelRow.getLastCellNum(), 0) + 8,
                 firstValueColumn + 8
