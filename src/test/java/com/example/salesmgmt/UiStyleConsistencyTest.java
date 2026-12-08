@@ -60,6 +60,12 @@ class UiStyleConsistencyTest {
         assertThat(source("templates/dashboard.html")).doesNotContain("desktop-brand-mark");
     }
 
+    @Test void loginBrandUsesOnlyTheCompanyName() throws Exception {
+        String login = source("templates/login.html");
+        assertThat(login).contains("class=\"modern-login-brand text-only\" aria-label=\"송천\"", "<strong>송천</strong>")
+                .doesNotContain("송천콩나물", "매출 관리 시스템");
+    }
+
     @Test void sharedStylesLoadKoreanFontAndSidebarRemainsCollapsible() throws Exception {
         String css=source("static/css/songcheon-ui.css");
         String script=source("static/js/global-sidebar-and-recovery.js");
