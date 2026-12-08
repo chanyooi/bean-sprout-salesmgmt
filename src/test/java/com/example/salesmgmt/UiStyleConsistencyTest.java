@@ -53,6 +53,13 @@ class UiStyleConsistencyTest {
                 .doesNotContain(".vendor-list{display:grid;grid-template-columns:repeat(2");
     }
 
+    @Test void desktopSidebarBrandUsesOnlyTheCompanyName() throws Exception {
+        String script=source("static/js/global-sidebar-and-recovery.js");
+        assertThat(script).contains("<a class=\"dgs-brand\" href=\"/\"><strong>송천</strong></a>")
+                .doesNotContain("dgs-brand-mark", "<small>매출 관리</small>");
+        assertThat(source("templates/dashboard.html")).doesNotContain("desktop-brand-mark");
+    }
+
     @Test void sharedStylesLoadKoreanFontAndSidebarRemainsCollapsible() throws Exception {
         String css=source("static/css/songcheon-ui.css");
         String script=source("static/js/global-sidebar-and-recovery.js");

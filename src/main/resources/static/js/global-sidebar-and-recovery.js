@@ -96,7 +96,7 @@
         sidebar.id = 'songcheon-sidebar';
         sidebar.setAttribute('aria-label', '업무 메뉴');
         sidebar.innerHTML = `
-            <a class="dgs-brand" href="/"><span class="dgs-brand-mark">송</span><div><strong>송천</strong><small>매출 관리</small></div></a>
+            <a class="dgs-brand" href="/"><strong>송천</strong></a>
             <div class="dgs-section-label">업무 메뉴</div>
             <nav class="dgs-nav">
                 ${link('/', 'dashboard', '대시보드', '오늘의 운영 현황', 'dashboard', 'blue')}
