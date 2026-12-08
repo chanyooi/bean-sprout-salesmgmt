@@ -1,6 +1,9 @@
 package com.example.salesmgmt.service;
 
 import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.ss.usermodel.BorderStyle;
+import org.apache.poi.ss.usermodel.FillPatternType;
+import org.apache.poi.ss.usermodel.IndexedColors;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -8,6 +11,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
 
 import java.io.InputStream;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.util.Map;
 
@@ -16,6 +21,56 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StatementFinalBillingPatchServiceTest {
+
+    @Test
+    void removesBackgroundFillsFromEveryVendorWhilePreservingOtherFormatting() throws Exception {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            var colored = workbook.createCellStyle();
+            colored.setFillForegroundColor(IndexedColors.ORANGE.getIndex());
+            colored.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+            colored.setBorderBottom(BorderStyle.THIN);
+            colored.setDataFormat(workbook.createDataFormat().getFormat("#,##0"));
+
+            var otherColor = workbook.createCellStyle();
+            otherColor.setFillForegroundColor(IndexedColors.GREEN.getIndex());
+            otherColor.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+
+            for (String vendor : new String[]{"선산식자재마트", "VIP마트"}) {
+                var sheet = workbook.createSheet(vendor);
+                var row = sheet.createRow(0);
+                row.createCell(0).setCellValue(190000);
+                row.getCell(0).setCellStyle(colored);
+                row.createCell(1).setCellFormula("A1*2");
+                row.getCell(1).setCellStyle(otherColor);
+                row.createCell(2).setCellStyle(colored);
+                sheet.setDefaultColumnStyle(3, otherColor);
+                sheet.addMergedRegion(new CellRangeAddress(1, 1, 0, 1));
+            }
+
+            int originalStyleCount = workbook.getNumCellStyles();
+            StatementFinalBillingPatchService.removeStatementBackgroundFills(workbook);
+            assertEquals(originalStyleCount, workbook.getNumCellStyles());
+            workbook.write(output);
+
+            try (XSSFWorkbook reopened = new XSSFWorkbook(new ByteArrayInputStream(output.toByteArray()))) {
+                for (int i = 0; i < reopened.getNumCellStyles(); i++) {
+                    assertEquals(FillPatternType.NO_FILL, reopened.getCellStyleAt(i).getFillPattern());
+                }
+                for (int i = 0; i < reopened.getNumberOfSheets(); i++) {
+                    var sheet = reopened.getSheetAt(i);
+                    var row = sheet.getRow(0);
+                    assertEquals(190000d, row.getCell(0).getNumericCellValue());
+                    assertEquals(BorderStyle.THIN, row.getCell(0).getCellStyle().getBorderBottom());
+                    assertEquals("#,##0", row.getCell(0).getCellStyle().getDataFormatString());
+                    assertEquals("A1*2", row.getCell(1).getCellFormula());
+                    assertEquals(FillPatternType.NO_FILL, row.getCell(2).getCellStyle().getFillPattern());
+                    assertEquals(FillPatternType.NO_FILL, sheet.getColumnStyle(3).getFillPattern());
+                    assertEquals(1, sheet.getNumMergedRegions());
+                }
+            }
+        }
+    }
 
     @Test
     void templateContainsDetectableFinalBillingCell() throws Exception {

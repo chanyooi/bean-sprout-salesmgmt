@@ -8,6 +8,7 @@ import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.FormulaEvaluator;
+import org.apache.poi.ss.usermodel.FillPatternType;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
@@ -148,6 +149,7 @@ public class StatementFinalBillingPatchService {
             // 최종 청구금액 자체는 숫자로 확정하고, 나머지 템플릿 수식은
             // 필요하면 Excel에서 다시 계산하도록 유지합니다.
             workbook.setForceFormulaRecalculation(true);
+            removeStatementBackgroundFills(workbook);
             workbook.write(output);
             return output.toByteArray();
         } catch (IOException exception) {
@@ -155,6 +157,19 @@ public class StatementFinalBillingPatchService {
                     "명세서 최종 청구금액을 확정하는 중 오류가 발생했습니다.",
                     exception
             );
+        }
+    }
+
+    /** 모든 거래처의 다운로드용 명세서에서 배경 채우기만 제거합니다. */
+    static void removeStatementBackgroundFills(XSSFWorkbook workbook) {
+        // 셀, 빈 셀, 행 및 열의 기본 서식이 공유하는 스타일을 한 번씩 수정합니다.
+        // 글꼴, 테두리, 숫자 형식, 병합 및 수식은 그대로 유지합니다.
+        int styleCount = workbook.getNumCellStyles();
+        for (int index = 0; index < styleCount; index++) {
+            var style = workbook.getCellStyleAt(index);
+            if (style.getFillPattern() != FillPatternType.NO_FILL) {
+                style.setFillPattern(FillPatternType.NO_FILL);
+            }
         }
     }
 
