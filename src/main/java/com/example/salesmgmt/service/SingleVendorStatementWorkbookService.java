@@ -70,7 +70,8 @@ public class SingleVendorStatementWorkbookService {
                 XSSFWorkbook workbook = new XSSFWorkbook(input);
                 ByteArrayOutputStream output = new ByteArrayOutputStream()
         ) {
-            XSSFSheet target = prepareTargetSheet(workbook, statementName);
+            XSSFSheet target = WonhoStatementTemplate.apply(workbook,
+                    prepareTargetSheet(workbook, statementName));
 
             removeAllOtherSheets(workbook, target);
             patchSheetFromDatabase(target, statementName, period, items);
