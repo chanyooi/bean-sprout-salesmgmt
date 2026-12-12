@@ -87,6 +87,8 @@ public class StatementWorkbookOnePassService {
                     month
             );
 
+            WonhoStatementTemplate.apply(workbook, workbook.getSheet("원호노점"));
+
             int sheetsWithSales = 0;
             for (int i = 0; i < workbook.getNumberOfSheets(); i++) {
                 XSSFSheet sheet = workbook.getSheetAt(i);
