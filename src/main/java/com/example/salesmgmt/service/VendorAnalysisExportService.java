@@ -126,6 +126,10 @@ public class VendorAnalysisExportService {
         Table oldExpenses = new Table(wb, styles, "18_기존월비용원본", "비용ID", "월", "종류", "금액");
         Table periods = new Table(wb, styles, "19_주정산기간", "거래처ID", "거래처명", "기준주", "시작일", "종료일");
         Table closures = new Table(wb, styles, "20_월마감", "월", "마감일시");
+        Table credit = new Table(wb, styles, "21_조합외상장부", "거래ID", "거래일", "거래유형", "금액", "부호반영금액", "메모", "등록일시");
+        Table bookkeeping = new Table(wb, styles, "22_수기월별회계", "ID", "연도", "월", "계정코드", "금액");
+        Table journals = new Table(wb, styles, "23_수기분개", "ID", "거래일", "적요", "차변계정", "대변계정", "금액");
+        Table statements = new Table(wb, styles, "24_표준재무제표입력", "연도", "구분", "코드", "금액");
 
         Map<Long, VendorEntity> vendors = new LinkedHashMap<>();
         Map<String, Long> idByName = new HashMap<>();
@@ -191,6 +195,15 @@ public class VendorAnalysisExportService {
         for (var p : all(WeeklySettlementPeriodEntity.class, "join fetch e.vendor order by e.weekAnchor, e.vendor.id"))
             periods.add(p.getVendor().getId(), p.getVendor().getInputName(), p.getWeekAnchor(), p.getStartsOn(), p.getEndsOn());
 
+        for (var c : all(AssociationCreditTransactionEntity.class, "order by e.transactionDate, e.id"))
+            credit.add(c.getId(), c.getTransactionDate(), c.getTypeLabel(), c.getAmount(), c.getSignedAmount(), c.getNote(), c.getCreatedAt());
+        for (var e : all(ManualBookkeepingMonthlyEntity.class, "order by e.year, e.month, e.categoryCode"))
+            bookkeeping.add(e.getId(), e.getYear(), e.getMonth(), e.getCategoryCode(), e.getAmount());
+        for (var e : all(ManualJournalEntryEntity.class, "order by e.entryDate, e.id"))
+            journals.add(e.getId(), e.getEntryDate(), e.getDescription(), e.getDebitAccount(), e.getCreditAccount(), e.getAmount());
+        for (var e : all(StandardStatementValueEntity.class, "order by e.year, e.type, e.code"))
+            statements.add(e.getYear(), e.getType(), e.getCode(), e.getAmount());
+
         Map<Key, Stats> monthly = new HashMap<>();
         Map<Long, Stats> lifetime = new HashMap<>();
         YearMonth now = YearMonth.now(ZoneId.of("Asia/Seoul"));
@@ -230,6 +243,10 @@ public class VendorAnalysisExportService {
             }
         }
 
+        if (!months.isEmpty()) {
+            YearMonth first = Collections.min(months), last = Collections.max(months);
+            for (YearMonth m = first; !m.isAfter(last); m = m.plusMonths(1)) months.add(m);
+        }
         // Include every vendor, including inactive and vendors without sales. Missing observations stay blank, never fabricated as zero.
         for (var v : vendors.values()) {
             Long id = v.getId();
@@ -281,6 +298,7 @@ public class VendorAnalysisExportService {
         guide.add("정산", "08·09는 기존 정산 화면 집계 및 월 배부 결과. 10·11은 원본 장부이므로 합산하면 중복될 수 있음. 음수 잔액은 지급예정.");
         guide.add("손익", "13·14는 기존 손익서비스의 추정값이며 배부원가 및 미등록 원가에 의존. 회사 공통비가 미배부될 수 있음. 과거 수기매출 기간 손익 추정 없음.");
         guide.add("비용", "17은 운영비 항목, 18은 기존 월비용 원본. 중복 가능성이 있어 단순 합산 금지.");
+        guide.add("추가 회계", "21~24는 별도 조합 외상·수기 회계·분개·표준재무제표 입력 원본. 매출 및 손익과 중복될 수 있으므로 더하지 말 것.");
         guide.add("개인정보", "전화번호, 계좌/개인 가계부, 로그인정보, 인증정보 미포함. 거래처 주소와 메모는 포함되므로 외부 AI 업로드 전 필요 시 삭제.");
         guide.add("분석 추천", "거래처별 매출 성장/감소, 반복주문과 이탈 위험, 품목·실제단가 변화, 지역·배송코스별 효율, 미수금, 추정 마진, 매출 집중도 및 누락 데이터 점검. 추정과 사실을 구분할 것.");
         for (Table t : styles.tables) t.finish();
@@ -296,7 +314,7 @@ public class VendorAnalysisExportService {
 
     private record Ratio(BigDecimal value) {}
     private static final class Style {
-        final CellStyle header, number, percent;
+        final CellStyle header, number, percent, date;
         final List<Table> tables = new ArrayList<>();
         Style(Workbook wb) {
             header = wb.createCellStyle();
@@ -306,6 +324,8 @@ public class VendorAnalysisExportService {
             header.setFont(f);
             number = wb.createCellStyle();
             number.setDataFormat(wb.createDataFormat().getFormat("#,##0.###;[Red](#,##0.###);0"));
+            date = wb.createCellStyle();
+            date.setDataFormat(wb.createDataFormat().getFormat("yyyy-mm-dd"));
             percent = wb.createCellStyle();
             percent.setDataFormat(wb.createDataFormat().getFormat("0.0%;[Red](0.0%);0.0%"));
         }
@@ -335,11 +355,12 @@ public class VendorAnalysisExportService {
             if(row>=1_048_576) { finish(); open(); }
             Row r=sheet.createRow(row++);
             for(int i=0;i<values.length;i++) {
-                Object v=values[i]; if(v==null) continue;
+                Object v=values[i]; if(v==null || (v instanceof Ratio ratio && ratio.value()==null)) continue;
                 Cell c=r.createCell(i);
                 if(v instanceof Ratio ratio) { if(ratio.value()!=null) { c.setCellValue(ratio.value().doubleValue()); c.setCellStyle(styles.percent); } }
                 else if(v instanceof Long && (headers[i].endsWith("ID") || headers[i].equals("주문번호"))) c.setCellValue(v.toString());
                 else if(v instanceof Number n) { c.setCellValue(n.doubleValue()); c.setCellStyle(styles.number); }
+                else if(v instanceof LocalDate d) { c.setCellValue(d); c.setCellStyle(styles.date); }
                 else if(v instanceof Boolean b) c.setCellValue(b);
                 else { String s=v.toString(); c.setCellValue(s.length()>32767?s.substring(0,32767):s); }
             }

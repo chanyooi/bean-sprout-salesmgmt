@@ -23,6 +23,25 @@ class SecurityConfigTest {
     private MockMvc mockMvc;
 
     @Test
+    void workUserCannotExportAllAnalysisData() throws Exception {
+        mockMvc.perform(get("/admin/vendor-analysis/export").with(user("work").roles("USER")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void adminCanDownloadAnalysisWorkbook() throws Exception {
+        var response = mockMvc.perform(get("/admin/vendor-analysis/export").with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(response.getContentType()).contains("spreadsheetml.sheet");
+        assertThat(response.getHeader("Cache-Control")).contains("no-store");
+        try (var book = new org.apache.poi.xssf.usermodel.XSSFWorkbook(
+                new java.io.ByteArrayInputStream(response.getContentAsByteArray()))) {
+            assertThat(book.getNumberOfSheets()).isGreaterThanOrEqualTo(25);
+            assertThat(book.getSheet("01_거래처종합")).isNotNull();
+        }
+    }
+
+    @Test
     void workUserCannotImportExcel() throws Exception {
         mockMvc.perform(
                         post("/excel/import")
