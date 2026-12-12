@@ -105,10 +105,10 @@ final class WonhoStatementTemplate {
                         priceColumn = cell.getColumnIndex();
                     }
                 }
-            } else if (priceColumn >= 0
-                    && ItemCatalog.normalizeTemplateLabel(formatter.formatCellValue(row.getCell(0))) != null) {
+            } else if (priceColumn >= 0) {
                 Cell cell = row.getCell(priceColumn);
-                if (cell != null) {
+                if (cell != null && (cell.getCellType() == CellType.NUMERIC
+                        || cell.getCellType() == CellType.FORMULA)) {
                     // 판매가 없는 품목에 원본 거래처의 단가가 남지 않도록 합니다.
                     cell.setBlank();
                 }
