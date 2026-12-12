@@ -15,6 +15,12 @@ public class VendorManagementModelAdvice {
         this.vendorManagementService = vendorManagementService;
     }
 
+    @ModelAttribute("aiExportAllowed")
+    public boolean aiExportAllowed() {
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getAuthorities().stream().anyMatch(role -> "ROLE_ADMIN".equals(role.getAuthority()));
+    }
+
     @ModelAttribute("vendorProfiles")
     public Object vendorProfiles() {
         return vendorManagementService.findAllRows();

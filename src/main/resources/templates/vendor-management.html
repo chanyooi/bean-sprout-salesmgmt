@@ -20,6 +20,7 @@
         <div style="display:flex;gap:8px;flex-wrap:wrap">
             <a class="primary-link" th:href="@{/vendor-management/new}">+ 거래처 추가</a>
             <a class="secondary-link" th:href="@{/vendors}">배송코스 관리</a>
+            <a class="primary-link" th:if="${aiExportAllowed}" th:href="@{/admin/vendor-analysis/export}" title="전체 기간의 거래처·매출·단가·입금·원가 통합 엑셀">AI 분석용 엑셀 다운로드</a>
         </div>
     </section>
 
