@@ -20,6 +20,12 @@ public record MonthlyProfitReport(
         List<VendorProfitRow> vendorRows,
         BigDecimal fallbackBeanCost
 ) {
+    public BigDecimal vendorContributionTotal() {
+        return vendorRows.stream().map(VendorProfitRow::estimatedProfit).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+    public BigDecimal vendorSalesAdjustment() {
+        return confirmedSales.subtract(vendorRows.stream().map(VendorProfitRow::sales).reduce(BigDecimal.ZERO, BigDecimal::add));
+    }
     public boolean isBeanCostIncomplete() { return missingBeanCostUsageCount > 0 && fallbackBeanCost.signum() <= 0; }
     public boolean isHasPackagingOverhead() { return vendorRows.stream().anyMatch(row -> row.packagingOverhead().signum() != 0); }
     public BigDecimal totalBoxUnits() { return vendorRows.stream().map(VendorProfitRow::boxUnits).reduce(BigDecimal.ZERO, BigDecimal::add); }

@@ -119,7 +119,7 @@ public class VendorAnalysisExportService {
         Table weeklyPayment = new Table(wb, styles, "11_주입금원본", "입금ID", "거래처ID", "거래처명", "주 시작일", "입금일", "금액", "메모", "등록일시");
         Table promotion = new Table(wb, styles, "12_행사단가", "거래처ID", "거래처명", "품목", "시작일", "종료일", "행사단가", "메모", "등록일시");
         Table company = new Table(wb, styles, "13_회사월별손익", "월", "월상태", "월매출화면기준액", "손익기준보정매출", "주문건수", "거래처수", "미등록단가행수", "콩사용원가", "기타비용", "총원가", "추정이익", "추정이익률", "콩원가미확정건수", "미배부회사공통비");
-        Table vendorProfit = new Table(wb, styles, "14_거래처추정손익", "거래처ID", "거래처명", "월", "손익기준매출", "판매중량kg", "직접원가", "직접이익", "생산간접비", "배송간접비", "포장간접비", "배부간접비", "총원가", "추정이익", "추정이익률", "배송횟수");
+        Table vendorProfit = new Table(wb, styles, "14_거래처추정손익", "거래처ID", "거래처명", "월", "손익기준매출", "판매중량kg", "직접원가", "직접이익", "생산공통비(미배부)", "배송비", "기타포장비", "배부비용", "직접·배송 비용", "공헌이익", "공헌이익률", "배송횟수");
         Table purchases = new Table(wb, styles, "15_콩입고", "입고ID", "입고일", "종류", "원산지", "포대수", "중량kg", "포대당단가", "입고금액", "메모");
         Table usages = new Table(wb, styles, "16_콩사용", "사용ID", "사용일", "종류", "원산지", "포대수", "중량kg", "kg당단가", "사용원가", "메모");
         Table expenses = new Table(wb, styles, "17_운영비용", "비용ID", "월", "분류", "품목", "금액");
@@ -239,7 +239,7 @@ public class VendorAnalysisExportService {
                 var p = profits.createReport(m, report);
                 company.add(m, monthStatus(m,now,closed), report.confirmedSales(), p.confirmedSales(), report.orderCount(), report.vendorCount(), report.missingPriceCount(),
                         p.beanUsageCost(), p.otherExpenseTotal(), p.totalCost(), p.estimatedProfit(), new Ratio(p.estimatedProfitMarginPercent().movePointLeft(2)), p.missingBeanCostUsageCount(), p.unallocatedCompanyExpense());
-                for (var r : p.vendorRows()) vendorProfit.add(idByName.get(r.vendorName()), r.vendorName(), m, r.sales(), r.soldKg(), r.directCost(), r.directProfit(), r.productionOverhead(), r.deliveryOverhead(), r.packagingOverhead(), r.allocatedOverhead(), r.totalCost(), r.estimatedProfit(), new Ratio(r.estimatedProfitMarginPercent().movePointLeft(2)), r.deliveryCount());
+                for (var r : p.vendorRows()) vendorProfit.add(idByName.get(r.vendorName()), r.vendorName(), m, r.sales(), r.soldKg(), r.directCost(), r.directProfit(), r.productionOverhead(), r.deliveryOverhead(), r.packagingOverhead(), r.allocatedOverhead(), r.totalCost(), p.isBeanCostIncomplete() ? null : r.estimatedProfit(), p.isBeanCostIncomplete() || r.sales().signum() <= 0 ? null : new Ratio(r.estimatedProfitMarginPercent().movePointLeft(2)), r.deliveryCount());
             }
         }
 
@@ -296,7 +296,7 @@ public class VendorAnalysisExportService {
         guide.add("관측월평균", "자료가 확인된 월만의 평균. 미등록 월은 제외. 부분월·미확정 일부 포함 가능.");
         guide.add("수량", "품목별 판매단위가 서로 달라 전체 수량을 kg로 해석하지 말 것. 실제 kg는 손익 시트 판매중량 사용.");
         guide.add("정산", "08·09는 기존 정산 화면 집계 및 월 배부 결과. 10·11은 원본 장부이므로 합산하면 중복될 수 있음. 음수 잔액은 지급예정.");
-        guide.add("손익", "13·14는 기존 손익서비스의 추정값이며 배부원가 및 미등록 원가에 의존. 회사 공통비가 미배부될 수 있음. 과거 수기매출 기간 손익 추정 없음.");
+        guide.add("손익", "13은 회사 전체 추정손익, 14는 공통비 차감 전 거래처 공헌이익. 배송·포장 등은 배부 추정값. 공통비는 회사 손익에서만 차감. 콩 원가 불완전 시 거래처 이익·이익률 미표시. 과거 수기매출 기간 손익 추정 없음.");
         guide.add("비용", "17은 운영비 항목, 18은 기존 월비용 원본. 중복 가능성이 있어 단순 합산 금지.");
         guide.add("추가 회계", "21~24는 별도 조합 외상·수기 회계·분개·표준재무제표 입력 원본. 매출 및 손익과 중복될 수 있으므로 더하지 말 것.");
         guide.add("개인정보", "전화번호, 계좌/개인 가계부, 로그인정보, 인증정보 미포함. 거래처 주소와 메모는 포함되므로 외부 AI 업로드 전 필요 시 삭제.");

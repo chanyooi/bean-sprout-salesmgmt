@@ -205,10 +205,8 @@ public class VendorProfitAnalysisService {
                         || vendor.boxUnits.signum() != 0 || vendor.vinylUnits.signum() != 0)
                 .sorted(Comparator.comparing(vendor -> vendor.vendorName))
                 .toList();
-        BigDecimal commonExpense = pools.productionOverhead().add(pools.unallocatedCompanyExpense());
         List<MonthlyProfitReport.VendorProfitRow> rows = new ArrayList<>();
-        for (int index = 0; index < activeVendors.size(); index++) {
-            VendorAccumulator vendor = activeVendors.get(index);
+        for (VendorAccumulator vendor : activeVendors) {
 
             BigDecimal beanDirectCost = ZERO;
             for (BeanType beanType : BeanType.values()) {
@@ -226,8 +224,8 @@ public class VendorProfitAnalysisService {
                     .add(vendor.tofuPurchaseCost);
             BigDecimal directProfit = vendor.sales.subtract(directCost);
 
-            // 공통비는 매출·중량과 무관하게 해당 월 거래가 있는 거래처에 균등 배부한다.
-            BigDecimal productionOverhead = equalShare(commonExpense, activeVendors.size(), index);
+            // 공헌이익 분석: 거래처별로 추적할 수 없는 공통비는 회사 손익에서만 차감한다.
+            BigDecimal productionOverhead = ZERO;
 
             // 차량·배송비는 거래처에 실제 납품한 날짜 수(배송 stop) 비중으로 배부한다.
             BigDecimal deliveryOverhead = totalDeliveryCount == 0
@@ -326,7 +324,7 @@ public class VendorProfitAnalysisService {
             } else if (category == ExpenseCategory.DELIVERY) {
                 delivery = delivery.add(amount);
             } else if (category == ExpenseCategory.WELFARE || category == ExpenseCategory.OTHER) {
-                // 식비·기타 비용도 월 거래처 수로 균등 배부하는 회사 공통비에 포함한다.
+                // 식비·기타 비용은 거래처에 임의 배부하지 않고 회사 공통비로 유지한다.
                 companyCommon = companyCommon.add(amount);
             }
         }
@@ -339,15 +337,6 @@ public class VendorProfitAnalysisService {
                 packaging,
                 companyCommon
         );
-    }
-
-    // 누적 배부액의 차이를 사용해 1전 단위 반올림 잔액도 빠짐없이 배부한다.
-    static BigDecimal equalShare(BigDecimal total, int count, int index) {
-        if (count <= 0) return ZERO;
-        BigDecimal divisor = BigDecimal.valueOf(count);
-        BigDecimal current = total.multiply(BigDecimal.valueOf(index + 1L)).divide(divisor, 2, RoundingMode.HALF_UP);
-        BigDecimal previous = total.multiply(BigDecimal.valueOf(index)).divide(divisor, 2, RoundingMode.HALF_UP);
-        return current.subtract(previous);
     }
 
     public static boolean isBeanBudget(String name) {
