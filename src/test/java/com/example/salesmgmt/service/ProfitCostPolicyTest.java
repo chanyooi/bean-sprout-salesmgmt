@@ -71,11 +71,13 @@ class ProfitCostPolicyTest {
         assertThat(rowB.vinylUnits()).isEqualByComparingTo("11");
         assertThat(rowA.deliveryCount()).isEqualTo(1);
         assertThat(rowA.deliveryOverhead()).isEqualByComparingTo("5000");
-        assertThat(rowA.productionOverhead()).isEqualByComparingTo("40000");
-        assertThat(rowB.productionOverhead()).isEqualByComparingTo("40000");
+        assertThat(rowA.productionOverhead()).isZero();
+        assertThat(rowB.productionOverhead()).isZero();
+        assertThat(rowA.estimatedProfit()).isCloseTo(rowA.sales().subtract(rowA.directCost()).subtract(rowA.deliveryOverhead()).subtract(rowA.packagingOverhead()), org.assertj.core.data.Offset.offset(new BigDecimal("0.02")));
+        assertThat(rowB.estimatedProfit()).isCloseTo(rowB.sales().subtract(rowB.directCost()).subtract(rowB.deliveryOverhead()).subtract(rowB.packagingOverhead()), org.assertj.core.data.Offset.offset(new BigDecimal("0.02")));
         assertThat(result.beanCost()).isEqualByComparingTo("221000");
         assertThat(result.operatingExpense()).isEqualByComparingTo("114000");
-        assertThat(result.unallocatedCompanyExpense()).isCloseTo(BigDecimal.ZERO, org.assertj.core.data.Offset.offset(new BigDecimal("0.02")));
+        assertThat(result.unallocatedCompanyExpense()).isCloseTo(new BigDecimal("80000"), org.assertj.core.data.Offset.offset(new BigDecimal("0.02")));
         assertThat(result.missingBeanTypes()).isZero();
         var missing = new BeanUsageCostResult(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, 0, List.of());
         var estimated = new VendorProfitAnalysisService(salesRepo, expenses,
@@ -84,19 +86,21 @@ class ProfitCostPolicyTest {
         assertThat(estimated.fallbackBeanCost()).isEqualByComparingTo("13000000");
         assertThat(estimated.operatingExpense()).isEqualByComparingTo("114000");
         assertThat(estimated.rows().stream().map(MonthlyProfitReport.VendorProfitRow::deliveryOverhead).reduce(BigDecimal.ZERO, BigDecimal::add)).isEqualByComparingTo("10000");
-        assertThat(estimated.unallocatedCompanyExpense()).isCloseTo(BigDecimal.ZERO, org.assertj.core.data.Offset.offset(new BigDecimal("0.02")));
+        assertThat(estimated.unallocatedCompanyExpense()).isCloseTo(new BigDecimal("80000"), org.assertj.core.data.Offset.offset(new BigDecimal("0.02")));
     }
 
-    @Test void equalCommonCostsReconcileEvenWhenNotDivisible() {
-        BigDecimal total = new BigDecimal("12040000");
-        BigDecimal sum = BigDecimal.ZERO;
-        for (int i = 0; i < 68; i++) {
-            BigDecimal share = VendorProfitAnalysisService.equalShare(total, 68, i);
-            assertThat(share).isBetween(new BigDecimal("177058.82"), new BigDecimal("177058.83"));
-            sum = sum.add(share);
-        }
-        assertThat(sum).isEqualByComparingTo(total);
-        assertThat(VendorProfitAnalysisService.equalShare(total, 0, 0)).isZero();
+    @Test void companyProfitReconcilesWithContributionAndUnallocatedCosts() {
+        var vendor = new MonthlyProfitReport.VendorProfitRow("A", new BigDecimal("1000"), BigDecimal.ONE,
+                new BigDecimal("300"), new BigDecimal("700"), BigDecimal.ZERO, new BigDecimal("100"),
+                BigDecimal.ZERO, new BigDecimal("100"), new BigDecimal("400"), new BigDecimal("600"),
+                new BigDecimal("60"), 1, BigDecimal.ZERO, BigDecimal.ONE);
+        var report = new MonthlyProfitReport(YearMonth.of(2026, 11), new BigDecimal("1010"), 0,
+                new BigDecimal("300"), new BigDecimal("300"), new BigDecimal("600"), new BigDecimal("410"),
+                new BigDecimal("40.59"), 0, List.of(), List.of(), new BigDecimal("200"), List.of(vendor), BigDecimal.ZERO);
+        assertThat(report.vendorContributionTotal()).isEqualByComparingTo("600");
+        assertThat(report.vendorSalesAdjustment()).isEqualByComparingTo("10");
+        assertThat(report.vendorContributionTotal().subtract(report.unallocatedCompanyExpense()).add(report.vendorSalesAdjustment()))
+                .isEqualByComparingTo(report.estimatedProfit());
     }
 
     private MonthlyExpenseItemService.ExpenseItemView expense(ExpenseCategory category, String name, String amount) {

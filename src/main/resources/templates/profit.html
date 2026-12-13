@@ -271,9 +271,8 @@
             <div>
                 <h2>거래처별 매출·수익성</h2>
                 <p>
-                    실제 판매 품목으로 콩·박스·비닐·손두부 직접원가와 직접이익을 계산합니다.
-                    인건비·월세·전기·수도·식비·기타 공통비는 해당 월 거래처 수로 균등 배분하고, 기타 포장 소모품은 포장량에 따라 배분합니다.
-                    차량·배송비는 실제 배송일수를 기준으로 나눠 최종 예상이익을 계산합니다.
+                    가격 조정은 공헌이익률(매출에서 직접원가·포장비·배송비 차감)을 기준으로 검토합니다.
+                    인건비·월세·전기·수도·식비·기타 공통비는 거래처에 배분하지 않고 회사 전체 손익에서 차감합니다.
                 </p>
             </div>
         </div>
@@ -285,13 +284,17 @@
             <span>콩 종류별 설정 단가 · 박스 400원/개</span>
             <span>비닐: 박스·시루당 1개, 두절은 거래처·납품일별 5kg당 1개(올림)</span>
             <span>배송비는 같은 거래처의 같은 날짜를 1회 배송으로 계산</span>
-            <span th:if="${!#lists.isEmpty(report.vendorRows)}" th:text="|공통비 균등 배부 · ${#lists.size(report.vendorRows)}개 거래처 · 거래처당 약 ${#numbers.formatDecimal(report.vendorRows[0].productionOverhead, 0, 'COMMA', 0, 'POINT')}원|"></span>
+            <span>공헌이익률은 고정비 차감 전 관리회계 추정치입니다.</span>
         </div>
-        <div class="vendor-company-common-note" th:if="${report.unallocatedCompanyExpense.signum() != 0}">
-            <p>
-                거래처가 없거나 배부 기준 수량이 없는 비용 및 원 단위 정산 차이는 미배부 비용으로 표시합니다. 회사 전체 손익에는 포함됩니다.
-            </p>
-            <strong th:text="|미배부 비용 ${#numbers.formatDecimal(report.unallocatedCompanyExpense, 0, 'COMMA', 0, 'POINT')}원|"></strong>
+        <div class="vendor-company-common-note">
+            <p>거래처 공헌이익 합계 − 회사 공통·미배부 비용 + 매출 정산 차이 = 회사 최종 예상이익</p>
+            <div th:if="${!report.beanCostIncomplete}">
+                <strong th:text="|공헌이익 합계 ${#numbers.formatDecimal(report.vendorContributionTotal(), 0, 'COMMA', 0, 'POINT')}원|"></strong>
+                <span th:text="| · 공통·미배부 비용 ${#numbers.formatDecimal(report.unallocatedCompanyExpense, 0, 'COMMA', 0, 'POINT')}원|"></span>
+                <span th:if="${report.vendorSalesAdjustment().signum() != 0}" th:text="| · 매출 정산 차이 ${#numbers.formatDecimal(report.vendorSalesAdjustment(), 0, 'COMMA', 0, 'POINT')}원|"></span>
+                <strong th:text="| · 최종 예상이익 ${#numbers.formatDecimal(report.estimatedProfit, 0, 'COMMA', 0, 'POINT')}원|"></strong>
+            </div>
+            <p th:if="${report.beanCostIncomplete}">콩 원가 확인 후 이익을 계산합니다.</p>
         </div>
         <div class="table-wrap vendor-profit-table-wrap">
             <table>
@@ -304,16 +307,15 @@
                     <th>박스</th><th>비닐</th><th>배송 횟수</th>
                     <th>직접원가</th>
                     <th>직접이익</th>
-                    <th>균등 공통비</th>
                     <th th:if="${report.hasPackagingOverhead}">기타 포장비</th>
                     <th>배송비</th>
-                    <th>총비용</th>
-                    <th>예상이익</th>
-                    <th>이익률</th>
+                    <th>직접·배송 비용</th>
+                    <th>공헌이익</th>
+                    <th>공헌이익률</th>
                 </tr>
                 </thead>
                 <tbody>
-                <tr th:if="${#lists.isEmpty(report.vendorRows)}"><td colspan="14">해당 월 판매자료가 없습니다.</td></tr>
+                <tr th:if="${#lists.isEmpty(report.vendorRows)}"><td colspan="13">해당 월 판매자료가 없습니다.</td></tr>
                 <tr th:each="row, status : ${report.vendorRows}"
                     th:classappend="${row.estimatedProfit.signum() < 0} ? ' vendor-loss-row'">
                     <td class="rank" th:text="${status.count}"></td>
@@ -327,7 +329,6 @@
                     <td class="number strong-number vendor-direct-profit-value"
                         th:classappend="${row.directProfit.signum() < 0} ? ' vendor-direct-loss'"
                         th:text="|${#numbers.formatDecimal(row.directProfit, 0, 'COMMA', 0, 'POINT')}원|"></td>
-                    <td class="number" th:text="|${#numbers.formatDecimal(row.productionOverhead, 0, 'COMMA', 0, 'POINT')}원|"></td>
                     <td th:if="${report.hasPackagingOverhead}" class="number" th:text="|${#numbers.formatDecimal(row.packagingOverhead, 0, 'COMMA', 0, 'POINT')}원|"></td>
                     <td class="number" th:text="|${#numbers.formatDecimal(row.deliveryOverhead, 0, 'COMMA', 0, 'POINT')}원|"></td>
                     <td class="number" th:text="|${#numbers.formatDecimal(row.totalCost, 0, 'COMMA', 0, 'POINT')}원|"></td>
