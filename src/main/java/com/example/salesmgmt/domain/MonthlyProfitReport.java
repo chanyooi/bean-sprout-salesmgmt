@@ -19,6 +19,10 @@ public record MonthlyProfitReport(
         BigDecimal unallocatedCompanyExpense,
         List<VendorProfitRow> vendorRows
 ) {
+    public BigDecimal totalBoxUnits() { return vendorRows.stream().map(VendorProfitRow::boxUnits).reduce(BigDecimal.ZERO, BigDecimal::add); }
+    public BigDecimal totalVinylUnits() { return vendorRows.stream().map(VendorProfitRow::vinylUnits).reduce(BigDecimal.ZERO, BigDecimal::add); }
+    public BigDecimal totalBoxCost() { return totalBoxUnits().multiply(new BigDecimal("400")); }
+
     public record ExpenseRow(
             ExpenseType expenseType,
             BigDecimal amount
@@ -41,7 +45,9 @@ public record MonthlyProfitReport(
             BigDecimal totalCost,
             BigDecimal estimatedProfit,
             BigDecimal estimatedProfitMarginPercent,
-            int deliveryCount
+            int deliveryCount,
+            BigDecimal boxUnits,
+            BigDecimal vinylUnits
     ) {
     }
 }

@@ -6,6 +6,8 @@ import com.example.salesmgmt.domain.MonthlyProfitReport;
 import com.example.salesmgmt.service.MonthlyExpenseItemService;
 import com.example.salesmgmt.service.MonthlyExpenseService;
 import com.example.salesmgmt.service.MonthlyProfitService;
+import com.example.salesmgmt.service.MonthlyBeanPriceService;
+import com.example.salesmgmt.service.VendorProfitAnalysisService;
 import com.example.salesmgmt.service.MonthlySalesReportService;
 import com.example.salesmgmt.service.SpecialItemAccountingService;
 import org.springframework.stereotype.Controller;
@@ -27,6 +29,7 @@ import java.util.Map;
 public class ProfitController {
 
     private final MonthlyProfitService monthlyProfitService;
+    private final MonthlyBeanPriceService monthlyBeanPriceService;
     private final MonthlyExpenseService monthlyExpenseService;
     private final MonthlyExpenseItemService monthlyExpenseItemService;
     private final MonthlySalesReportService monthlySalesReportService;
@@ -37,13 +40,15 @@ public class ProfitController {
             MonthlyExpenseService monthlyExpenseService,
             MonthlyExpenseItemService monthlyExpenseItemService,
             MonthlySalesReportService monthlySalesReportService,
-            SpecialItemAccountingService specialItemAccountingService
+            SpecialItemAccountingService specialItemAccountingService,
+            MonthlyBeanPriceService monthlyBeanPriceService
     ) {
         this.monthlyProfitService = monthlyProfitService;
         this.monthlyExpenseService = monthlyExpenseService;
         this.monthlyExpenseItemService = monthlyExpenseItemService;
         this.monthlySalesReportService = monthlySalesReportService;
         this.specialItemAccountingService = specialItemAccountingService;
+        this.monthlyBeanPriceService = monthlyBeanPriceService;
     }
 
     @GetMapping("/profit")
@@ -63,12 +68,30 @@ public class ProfitController {
         model.addAttribute("expenseGroups", monthlyExpenseItemService.getGroups(selectedMonth));
         model.addAttribute("expenseItems", monthlyExpenseItemService.getItems(selectedMonth));
         model.addAttribute("expenseCategories", ExpenseCategory.values());
-        model.addAttribute("operatingExpenseTotal", monthlyExpenseItemService.getOperatingExpenseTotal(selectedMonth));
+        model.addAttribute("operatingExpenseTotal", report.otherExpenseTotal().subtract(specialItems.tofuPurchaseCost()));
+        model.addAttribute("beanPrices", monthlyBeanPriceService.get(selectedMonth));
+        model.addAttribute("includedExpenseItems", monthlyExpenseItemService.getEffectiveItems(selectedMonth).stream()
+                .filter(item -> !VendorProfitAnalysisService.isAutomaticExpense(item.itemName())).toList());
         model.addAttribute("tofuPurchaseCost", specialItems.tofuPurchaseCost());
         model.addAttribute("selectedMonth", selectedMonth.toString());
         model.addAttribute("previousMonth", selectedMonth.minusMonths(1).toString());
         model.addAttribute("nextMonth", selectedMonth.plusMonths(1).toString());
         return "profit";
+    }
+
+    @PostMapping("/profit/bean-prices")
+    public String saveBeanPrices(@RequestParam String month, @RequestParam BigDecimal large,
+            @RequestParam BigDecimal medium, @RequestParam BigDecimal small, @RequestParam BigDecimal mung,
+            RedirectAttributes redirectAttributes) {
+        YearMonth selectedMonth = parseMonthForRedirect(month, redirectAttributes);
+        if (selectedMonth == null) return "redirect:/profit";
+        try {
+            monthlyBeanPriceService.save(selectedMonth, large, medium, small, mung);
+            redirectAttributes.addFlashAttribute("profitMessage", "콩 kg당 단가를 저장했습니다.");
+        } catch (IllegalArgumentException exception) {
+            redirectAttributes.addFlashAttribute("profitError", exception.getMessage());
+        }
+        return "redirect:/profit?month=" + selectedMonth;
     }
 
     @PostMapping("/profit/expense-items/bulk")
