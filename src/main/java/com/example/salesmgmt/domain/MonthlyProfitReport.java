@@ -21,6 +21,7 @@ public record MonthlyProfitReport(
         BigDecimal fallbackBeanCost
 ) {
     public boolean isBeanCostIncomplete() { return missingBeanCostUsageCount > 0 && fallbackBeanCost.signum() <= 0; }
+    public boolean isHasPackagingOverhead() { return vendorRows.stream().anyMatch(row -> row.packagingOverhead().signum() != 0); }
     public BigDecimal totalBoxUnits() { return vendorRows.stream().map(VendorProfitRow::boxUnits).reduce(BigDecimal.ZERO, BigDecimal::add); }
     public BigDecimal totalVinylUnits() { return vendorRows.stream().map(VendorProfitRow::vinylUnits).reduce(BigDecimal.ZERO, BigDecimal::add); }
     public BigDecimal totalBoxCost() { return totalBoxUnits().multiply(new BigDecimal("400")); }
