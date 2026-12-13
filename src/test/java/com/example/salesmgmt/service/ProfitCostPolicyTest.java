@@ -1,0 +1,88 @@
+package com.example.salesmgmt.service;
+
+import com.example.salesmgmt.domain.*;
+import com.example.salesmgmt.entity.*;
+import com.example.salesmgmt.repository.SalesItemRepository;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.List;
+import static org.mockito.Mockito.*;
+import org.junit.jupiter.api.Test;
+import java.math.BigDecimal;
+import static org.assertj.core.api.Assertions.assertThat;
+
+class ProfitCostPolicyTest {
+    @Test void trimmedVinylRoundsUpPerDelivery() {
+        assertThat(VendorProfitAnalysisService.trimmedVinylUnits(new BigDecimal("5"))).isEqualByComparingTo("1");
+        assertThat(VendorProfitAnalysisService.trimmedVinylUnits(new BigDecimal("6"))).isEqualByComparingTo("2");
+        assertThat(VendorProfitAnalysisService.trimmedVinylUnits(BigDecimal.ZERO)).isEqualByComparingTo("0");
+    }
+    @Test void automaticCostsAreNotAddedAgain() {
+        assertThat(VendorProfitAnalysisService.isAutomaticExpense("박스 비")).isTrue();
+        assertThat(VendorProfitAnalysisService.isAutomaticExpense("콩값")).isTrue();
+        assertThat(VendorProfitAnalysisService.isAutomaticExpense("손두부 매입원가")).isTrue();
+        assertThat(VendorProfitAnalysisService.isAutomaticExpense("비닐")).isFalse();
+        assertThat(VendorProfitAnalysisService.isAutomaticExpense("배송 주유비")).isFalse();
+    }
+    @Test void differentBeanTypesUseDifferentRates() {
+        var p = new MonthlyBeanPriceService.Prices(new BigDecimal("4200"), new BigDecimal("4200"), new BigDecimal("3800"), new BigDecimal("5000"));
+        assertThat(p.price(BeanType.LARGE).multiply(new BigDecimal("25"))).isEqualByComparingTo("105000");
+        assertThat(p.price(BeanType.MEDIUM).multiply(new BigDecimal("25"))).isEqualByComparingTo("105000");
+        assertThat(p.price(BeanType.SMALL).multiply(new BigDecimal("25"))).isEqualByComparingTo("95000");
+        assertThat(p.price(BeanType.MUNG).multiply(new BigDecimal("25"))).isEqualByComparingTo("125000");
+    }
+
+    @Test void ledgerQuantitiesAndMonthlyCostsReconcileWithoutDuplicateBoxes() {
+        YearMonth month = YearMonth.of(2026, 11);
+        LocalDate day = month.atDay(1);
+        var a = new VendorEntity("A", "A", true);
+        var b = new VendorEntity("B", "B", true);
+        var orderA = new SalesOrderEntity("a", day, a, null, null, null, null, null);
+        var orderB = new SalesOrderEntity("b", day.plusDays(1), b, null, null, null, null, null);
+        var sales = List.of(
+                new SalesItemEntity(orderA, "일반콩나물", new BigDecimal("10"), new BigDecimal("10000")),
+                new SalesItemEntity(orderA, "3.5kg일반", new BigDecimal("10"), new BigDecimal("4000")),
+                new SalesItemEntity(orderA, "두절kg", new BigDecimal("6"), new BigDecimal("2500")),
+                new SalesItemEntity(orderB, "두절kg", new BigDecimal("5"), new BigDecimal("2500")),
+                new SalesItemEntity(orderB, "소립", new BigDecimal("10"), new BigDecimal("10000")));
+        var salesRepo = mock(SalesItemRepository.class);
+        when(salesRepo.findForMonthlyReport(month.atDay(1), month.atEndOfMonth())).thenReturn(sales);
+        var expenses = mock(MonthlyExpenseItemService.class);
+        when(expenses.getEffectiveItems(month)).thenReturn(List.of(
+                expense(ExpenseCategory.PACKAGING, "비닐", "20000"),
+                expense(ExpenseCategory.PACKAGING, "박스", "99999"),
+                expense(ExpenseCategory.OTHER, "콩값", "13000000"),
+                expense(ExpenseCategory.PERSONNEL, "인건비", "60000"),
+                expense(ExpenseCategory.DELIVERY, "주유비", "10000"),
+                expense(ExpenseCategory.WELFARE, "식비", "5000")));
+        var rates = mock(MonthlyBeanPriceService.class);
+        when(rates.get(month)).thenReturn(new MonthlyBeanPriceService.Prices(
+                new BigDecimal("4200"), new BigDecimal("4200"), new BigDecimal("3800"), new BigDecimal("5000")));
+        var raw = new BeanUsageCostResult(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, 0,
+                List.of(raw(BeanType.LARGE,"5"), raw(BeanType.MEDIUM,"25"), raw(BeanType.SMALL,"25")));
+        var result = new VendorProfitAnalysisService(salesRepo, expenses,
+                new SpecialItemAccountingService(salesRepo), rates).analyze(month, raw);
+        var rowA = result.rows().stream().filter(row -> row.vendorName().equals("A")).findFirst().orElseThrow();
+        var rowB = result.rows().stream().filter(row -> row.vendorName().equals("B")).findFirst().orElseThrow();
+        assertThat(rowA.soldKg()).isEqualByComparingTo("141");
+        assertThat(rowA.boxUnits()).isEqualByComparingTo("10");
+        assertThat(rowA.vinylUnits()).isEqualByComparingTo("22");
+        assertThat(rowB.vinylUnits()).isEqualByComparingTo("11");
+        assertThat(rowA.deliveryCount()).isEqualTo(1);
+        assertThat(rowA.deliveryOverhead()).isEqualByComparingTo("5000");
+        assertThat(result.beanCost()).isEqualByComparingTo("221000");
+        assertThat(result.operatingExpense()).isEqualByComparingTo("99000");
+        assertThat(result.unallocatedCompanyExpense()).isCloseTo(new BigDecimal("5000"), org.assertj.core.data.Offset.offset(new BigDecimal("0.02")));
+        assertThat(result.missingBeanTypes()).isZero();
+    }
+
+    private MonthlyExpenseItemService.ExpenseItemView expense(ExpenseCategory category, String name, String amount) {
+        return new MonthlyExpenseItemService.ExpenseItemView(null, category, category.getLabel(), name, new BigDecimal(amount));
+    }
+
+    private BeanUsageCostResult.Row raw(BeanType type, String kg) {
+        BigDecimal weight = new BigDecimal(kg);
+        return new BeanUsageCostResult.Row(type, BeanOrigin.CHINA, weight.divide(new BigDecimal("25")), weight,
+                BigDecimal.ZERO, BigDecimal.ZERO, 0);
+    }
+}

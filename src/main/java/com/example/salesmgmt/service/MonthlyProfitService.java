@@ -53,7 +53,8 @@ public class MonthlyProfitService {
                 specialItemAccountingService.report(month);
 
         BigDecimal tofuPurchaseCost = safe(specialItems.tofuPurchaseCost());
-        BigDecimal operatingExpenseTotal = safe(monthlyExpenseItemService.getOperatingExpenseTotal(month));
+        VendorProfitAnalysisService.AnalysisResult vendorAnalysis = vendorProfitAnalysisService.analyze(month, beanCost);
+        BigDecimal operatingExpenseTotal = vendorAnalysis.operatingExpense();
         BigDecimal otherExpenseTotal = operatingExpenseTotal.add(tofuPurchaseCost);
 
         List<MonthlyProfitReport.ExpenseRow> expenseRows = new ArrayList<>();
@@ -61,7 +62,7 @@ public class MonthlyProfitService {
         expenseRows.add(new MonthlyProfitReport.ExpenseRow(ExpenseType.TOFU_PURCHASE, money(tofuPurchaseCost)));
 
         BigDecimal sales = safe(specialItems.adjustedSales());
-        BigDecimal beanUsageCost = safe(beanCost.knownUsageCost());
+        BigDecimal beanUsageCost = vendorAnalysis.beanCost();
         BigDecimal totalCost = beanUsageCost.add(otherExpenseTotal);
         BigDecimal estimatedProfit = sales.subtract(totalCost);
         BigDecimal profitMargin = sales.signum() == 0
@@ -78,8 +79,6 @@ public class MonthlyProfitService {
          * - 기타 포장비: 포장 개수 비중
          * - 복리후생·기타: 특정 거래처에 억지로 배부하지 않고 회사 공통비로 별도 표시
          */
-        VendorProfitAnalysisService.AnalysisResult vendorAnalysis =
-                vendorProfitAnalysisService.analyze(month, beanCost);
 
         return new MonthlyProfitReport(
                 month,
@@ -90,9 +89,9 @@ public class MonthlyProfitService {
                 money(totalCost),
                 money(estimatedProfit),
                 profitMargin,
-                beanCost.missingCostUsageCount(),
+                vendorAnalysis.missingBeanTypes(),
                 List.copyOf(expenseRows),
-                beanCost.rows(),
+                vendorAnalysis.beanRows(),
                 money(vendorAnalysis.unallocatedCompanyExpense()),
                 vendorAnalysis.rows()
         );

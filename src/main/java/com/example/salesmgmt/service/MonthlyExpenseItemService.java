@@ -59,6 +59,25 @@ public class MonthlyExpenseItemService {
     }
 
     @Transactional(readOnly = true)
+    public List<ExpenseItemView> getEffectiveItems(YearMonth month) {
+        List<ExpenseItemView> items = getItems(month);
+        if (!items.isEmpty()) return items;
+        Map<ExpenseType, BigDecimal> legacy = legacyExpenseService.getExpenses(month);
+        return List.of(
+            legacyView(ExpenseCategory.PACKAGING, "비닐", legacy.get(ExpenseType.VINYL)),
+            legacyView(ExpenseCategory.PACKAGING, "박스", legacy.get(ExpenseType.BOX)),
+            legacyView(ExpenseCategory.PERSONNEL, "직원 1 월급", legacy.get(ExpenseType.EMPLOYEE_1_WAGE)),
+            legacyView(ExpenseCategory.PERSONNEL, "직원 2 월급", legacy.get(ExpenseType.EMPLOYEE_2_WAGE)),
+            legacyView(ExpenseCategory.WELFARE, "식비", legacy.get(ExpenseType.MEAL)),
+            legacyView(ExpenseCategory.FACILITY, "공장 월세", legacy.get(ExpenseType.RENT)),
+            legacyView(ExpenseCategory.OTHER, "기타 비용", legacy.get(ExpenseType.OTHER)));
+    }
+
+    private ExpenseItemView legacyView(ExpenseCategory category, String name, BigDecimal value) {
+        return new ExpenseItemView(null, category, category.getLabel(), name, safe(value));
+    }
+
+    @Transactional(readOnly = true)
     public List<ExpenseGroupView> getGroups(YearMonth month) {
         Map<ExpenseCategory, List<ExpenseItemView>> grouped = new EnumMap<>(ExpenseCategory.class);
         for (ExpenseCategory category : ExpenseCategory.values()) {

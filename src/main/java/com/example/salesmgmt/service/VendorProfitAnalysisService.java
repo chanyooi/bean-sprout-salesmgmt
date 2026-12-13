@@ -11,7 +11,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
@@ -28,10 +27,8 @@ public class VendorProfitAnalysisService {
 
     private static final BigDecimal ZERO = BigDecimal.ZERO;
     private static final BigDecimal HUNDRED = new BigDecimal("100");
-    private static final BigDecimal KG_PER_BAG = new BigDecimal("25");
-    private static final BigDecimal RAW_BEAN_PRICE_PER_KG = new BigDecimal("3800");
     private static final BigDecimal BOX_COST_PER_UNIT = new BigDecimal("400");
-    private static final BigDecimal MUNG_FALLBACK_BAGS_PER_MONTH = new BigDecimal("6");
+    private final MonthlyBeanPriceService monthlyBeanPriceService;
 
     private final SalesItemRepository salesItemRepository;
     private final MonthlyExpenseItemService monthlyExpenseItemService;
@@ -40,11 +37,13 @@ public class VendorProfitAnalysisService {
     public VendorProfitAnalysisService(
             SalesItemRepository salesItemRepository,
             MonthlyExpenseItemService monthlyExpenseItemService,
-            SpecialItemAccountingService specialItemAccountingService
+            SpecialItemAccountingService specialItemAccountingService,
+            MonthlyBeanPriceService monthlyBeanPriceService
     ) {
         this.salesItemRepository = salesItemRepository;
         this.monthlyExpenseItemService = monthlyExpenseItemService;
         this.specialItemAccountingService = specialItemAccountingService;
+        this.monthlyBeanPriceService = monthlyBeanPriceService;
     }
 
     @Transactional(readOnly = true)
@@ -61,7 +60,7 @@ public class VendorProfitAnalysisService {
         BigDecimal totalFinishedKg = ZERO;
         BigDecimal totalVinylUnits = ZERO;
         BigDecimal totalTofuResaleQty = ZERO;
-        LocalDate latestProductionSalesDate = null;
+        BigDecimal totalBoxUnits = ZERO;
 
         for (SalesItemEntity item : items) {
             String itemName = normalize(item.getItemName());
@@ -84,7 +83,7 @@ public class VendorProfitAnalysisService {
                 vendor.sales = vendor.sales.add(lineAmount);
                 vendor.tofuResaleQty = vendor.tofuResaleQty.add(quantity.abs());
                 totalTofuResaleQty = totalTofuResaleQty.add(quantity.abs());
-                addDeliveryDate(vendor, deliveryDate);
+                if (quantity.signum() > 0) addDeliveryDate(vendor, deliveryDate);
                 continue;
             }
 
@@ -95,7 +94,6 @@ public class VendorProfitAnalysisService {
 
             // 회수통 등 비생산 항목도 기존 회계 기준대로 매출에는 포함한다.
             vendor.sales = vendor.sales.add(lineAmount);
-            addDeliveryDate(vendor, deliveryDate);
 
             ProductSpec spec = productSpec(itemName);
             if (spec == null) {
@@ -108,18 +106,25 @@ public class VendorProfitAnalysisService {
             totalFinishedKgByBean.merge(spec.beanType(), finishedKg, BigDecimal::add);
             totalFinishedKg = totalFinishedKg.add(finishedKg);
 
-            if (spec.box()) {
-                vendor.boxUnits = vendor.boxUnits.add(quantity);
+            if (quantity.signum() > 0) {
+                addDeliveryDate(vendor, deliveryDate);
+                if (spec.box()) {
+                    vendor.boxUnits = vendor.boxUnits.add(quantity);
+                    totalBoxUnits = totalBoxUnits.add(quantity);
+                }
+                if (spec.beanType() == BeanType.LARGE) {
+                    vendor.trimmedKgByDate.merge(deliveryDate, finishedKg, BigDecimal::add);
+                } else if (spec.vinyl()) {
+                    vendor.vinylUnits = vendor.vinylUnits.add(quantity);
+                }
             }
-            if (spec.vinyl()) {
-                vendor.vinylUnits = vendor.vinylUnits.add(quantity);
-                totalVinylUnits = totalVinylUnits.add(quantity);
-            }
+        }
 
-            if (deliveryDate != null
-                    && (latestProductionSalesDate == null || deliveryDate.isAfter(latestProductionSalesDate))) {
-                latestProductionSalesDate = deliveryDate;
+        for (VendorAccumulator vendor : vendors.values()) {
+            for (BigDecimal kg : vendor.trimmedKgByDate.values()) {
+                vendor.vinylUnits = vendor.vinylUnits.add(trimmedVinylUnits(kg));
             }
+            totalVinylUnits = totalVinylUnits.add(vendor.vinylUnits);
         }
 
         SpecialItemAccountingService.SpecialItemAccountingReport special =
@@ -143,20 +148,26 @@ public class VendorProfitAnalysisService {
             }
         }
 
-        Map<BeanType, BigDecimal> usedRawKgByBean = rawBeanKg(month, beanCost, latestProductionSalesDate);
+        var prices = monthlyBeanPriceService.get(month);
+        List<BeanUsageCostResult.Row> pricedBeanRows = repriceBeanRows(beanCost, prices);
+        Map<BeanType, BigDecimal> usedRawKgByBean = emptyBeanMap();
+        for (var row : pricedBeanRows) usedRawKgByBean.merge(row.beanType(), row.usedKg(), BigDecimal::add);
+        BigDecimal totalBeanCost = pricedBeanRows.stream().map(BeanUsageCostResult.Row::estimatedCost).reduce(ZERO, BigDecimal::add);
+        long missingBeanTypes = 0;
         Map<BeanType, BigDecimal> beanCostPerFinishedKg = emptyBeanMap();
         for (BeanType beanType : BeanType.values()) {
             BigDecimal finishedKg = totalFinishedKgByBean.getOrDefault(beanType, ZERO);
             BigDecimal rawKg = usedRawKgByBean.getOrDefault(beanType, ZERO);
-            BigDecimal rawCost = rawKg.multiply(RAW_BEAN_PRICE_PER_KG);
-            BigDecimal costPerFinishedKg = finishedKg.signum() == 0
+            BigDecimal rawCost = rawKg.multiply(prices.price(beanType));
+            if (finishedKg.signum() > 0 && rawKg.signum() <= 0) missingBeanTypes++;
+            BigDecimal costPerFinishedKg = finishedKg.signum() <= 0
                     ? ZERO
                     : rawCost.divide(finishedKg, 8, RoundingMode.HALF_UP);
             beanCostPerFinishedKg.put(beanType, costPerFinishedKg);
         }
 
         List<MonthlyExpenseItemService.ExpenseItemView> expenseItems =
-                monthlyExpenseItemService.getItems(month);
+                monthlyExpenseItemService.getEffectiveItems(month);
 
         CostPools pools = classifyCostPools(expenseItems);
         BigDecimal vinylCostPerUnit = totalVinylUnits.signum() == 0
@@ -170,6 +181,10 @@ public class VendorProfitAnalysisService {
                 .mapToInt(vendor -> vendor.deliveryDates.size())
                 .sum();
 
+        BigDecimal totalBoxCost = totalBoxUnits.multiply(BOX_COST_PER_UNIT);
+        BigDecimal operatingExpense = pools.vinylExpense().add(pools.productionOverhead())
+                .add(pools.deliveryOverhead()).add(pools.packagingOverhead())
+                .add(pools.unallocatedCompanyExpense()).add(totalBoxCost);
         List<MonthlyProfitReport.VendorProfitRow> rows = new ArrayList<>();
         for (VendorAccumulator vendor : vendors.values()) {
             if (vendor.sales.signum() == 0
@@ -235,7 +250,8 @@ public class VendorProfitAnalysisService {
                     money(totalCost),
                     money(profit),
                     margin,
-                    vendor.deliveryDates.size()
+                    vendor.deliveryDates.size(),
+                    vendor.boxUnits, vendor.vinylUnits
             ));
         }
 
@@ -246,10 +262,10 @@ public class VendorProfitAnalysisService {
                         .thenComparing(MonthlyProfitReport.VendorProfitRow::vendorName))
                 .toList();
 
-        return new AnalysisResult(
-                sortedRows,
-                money(pools.unallocatedCompanyExpense())
-        );
+        BigDecimal companyCost = totalBeanCost.add(operatingExpense).add(nz(special.tofuPurchaseCost()));
+        BigDecimal allocatedCost = sortedRows.stream().map(MonthlyProfitReport.VendorProfitRow::totalCost).reduce(ZERO, BigDecimal::add);
+        return new AnalysisResult(sortedRows, money(companyCost.subtract(allocatedCost)),
+                money(totalBeanCost), money(operatingExpense), pricedBeanRows, missingBeanTypes);
     }
 
     /**
@@ -278,12 +294,10 @@ public class VendorProfitAnalysisService {
             ExpenseCategory category = item.category();
             String name = normalize(item.itemName());
 
+            if (isAutomaticExpense(name)) continue;
             if (category == ExpenseCategory.PACKAGING) {
-                if ("비닐".equals(name)) {
+                if (Set.of("비닐", "비닐비", "비닐비용", "비닐구매비").contains(name)) {
                     vinyl = vinyl.add(amount);
-                } else if ("박스".equals(name)) {
-                    // 박스는 판매수량 x 400원으로 직접 계산하므로 입력 합계는 거래처 배부에서 제외한다.
-                    boxEntered = boxEntered.add(amount);
                 } else {
                     packaging = packaging.add(amount);
                 }
@@ -310,59 +324,21 @@ public class VendorProfitAnalysisService {
         );
     }
 
-    private Map<BeanType, BigDecimal> rawBeanKg(
-            YearMonth month,
-            BeanUsageCostResult beanCost,
-            LocalDate latestProductionSalesDate
-    ) {
-        Map<BeanType, BigDecimal> result = emptyBeanMap();
-        if (beanCost != null && beanCost.rows() != null) {
-            for (BeanUsageCostResult.Row row : beanCost.rows()) {
-                result.merge(row.beanType(), nz(row.usedKg()), BigDecimal::add);
-            }
-        }
-
-        LocalDate through = latestProductionSalesDate == null
-                ? month.atEndOfMonth()
-                : latestProductionSalesDate;
-        int productionDays = countProductionDays(month.atDay(1), through);
-
-        // 실제 사용기록이 없는 과거/초기 데이터는 현재 공장 사용패턴으로 보완한다.
-        putFallbackIfZero(result, BeanType.LARGE,
-                KG_PER_BAG.multiply(BigDecimal.valueOf(productionDays)));
-        putFallbackIfZero(result, BeanType.MEDIUM,
-                KG_PER_BAG.multiply(BigDecimal.valueOf(productionDays * 2L)));
-        putFallbackIfZero(result, BeanType.SMALL,
-                KG_PER_BAG.multiply(BigDecimal.valueOf(productionDays * 3L)));
-        putFallbackIfZero(result, BeanType.MUNG,
-                KG_PER_BAG.multiply(MUNG_FALLBACK_BAGS_PER_MONTH));
-
-        return result;
+    public static boolean isAutomaticExpense(String name) {
+        return Set.of("박스", "박스비", "박스비용", "박스구매비", "콩값", "콩원가", "콩사용원가", "콩매입비", "손두부매입원가", "손두부매입비").contains(normalize(name));
     }
 
-    private int countProductionDays(LocalDate start, LocalDate end) {
-        if (end == null || end.isBefore(start)) {
-            return 0;
-        }
-        int count = 0;
-        LocalDate date = start;
-        while (!date.isAfter(end)) {
-            if (date.getDayOfWeek() != DayOfWeek.MONDAY) {
-                count++;
-            }
-            date = date.plusDays(1);
-        }
-        return count;
+    static BigDecimal trimmedVinylUnits(BigDecimal kg) {
+        return kg.max(ZERO).divide(new BigDecimal("5"), 0, RoundingMode.CEILING);
     }
 
-    private void putFallbackIfZero(
-            Map<BeanType, BigDecimal> map,
-            BeanType type,
-            BigDecimal fallbackKg
-    ) {
-        if (map.getOrDefault(type, ZERO).signum() == 0) {
-            map.put(type, fallbackKg);
-        }
+    static List<BeanUsageCostResult.Row> repriceBeanRows(BeanUsageCostResult source, MonthlyBeanPriceService.Prices prices) {
+        if (source == null || source.rows() == null) return List.of();
+        return source.rows().stream().map(row -> {
+            BigDecimal price = prices.price(row.beanType());
+            return new BeanUsageCostResult.Row(row.beanType(), row.origin(), row.usedBags(), row.usedKg(),
+                    row.usedKg().multiply(price), price.multiply(new BigDecimal("25")), 0);
+        }).toList();
     }
 
     private ProductSpec productSpec(String normalizedItemName) {
@@ -427,7 +403,11 @@ public class VendorProfitAnalysisService {
 
     public record AnalysisResult(
             List<MonthlyProfitReport.VendorProfitRow> rows,
-            BigDecimal unallocatedCompanyExpense
+            BigDecimal unallocatedCompanyExpense,
+            BigDecimal beanCost,
+            BigDecimal operatingExpense,
+            List<BeanUsageCostResult.Row> beanRows,
+            long missingBeanTypes
     ) {
     }
 
@@ -459,6 +439,7 @@ public class VendorProfitAnalysisService {
         private BigDecimal tofuPurchaseCost = ZERO;
         private final Map<BeanType, BigDecimal> finishedKgByBean = new EnumMap<>(BeanType.class);
         private final Set<LocalDate> deliveryDates = new LinkedHashSet<>();
+        private final Map<LocalDate, BigDecimal> trimmedKgByDate = new LinkedHashMap<>();
 
         private VendorAccumulator(String vendorName) {
             this.vendorName = vendorName;

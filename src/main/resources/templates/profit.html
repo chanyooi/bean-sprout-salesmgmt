@@ -80,9 +80,25 @@
         판매단가가 없는 판매자료가 <strong th:text="|${report.missingSalesPriceCount}건|">0건</strong> 있어 해당 금액은 월매출에서 제외되어 있습니다.
     </div>
     <div class="report-notice warning" th:if="${report.missingBeanCostUsageCount > 0}">
-        사용일 이전의 매입단가를 찾을 수 없는 콩 사용 기록이 <strong th:text="|${report.missingBeanCostUsageCount}건|">0건</strong> 있습니다.
-        이 사용량은 콩 원가에서 제외되므로 매입 기록을 먼저 등록해주세요.
+        판매가 있지만 원료콩 사용량이 등록되지 않은 종류가 <strong th:text="|${report.missingBeanCostUsageCount}종|">0종</strong> 있습니다.
+        해당 콩 원가가 빠진 잠정 이익입니다. 콩 사용 기록을 등록해주세요.
     </div>
+
+    <section class="panel">
+        <h2>원료콩 단가 (원/kg)</h2>
+        <form method="post" th:action="@{/profit/bean-prices}" class="month-form" style="flex-wrap:wrap;gap:12px">
+            <input type="hidden" name="month" th:value="${selectedMonth}">
+            <label>대립 <input type="number" name="large" min="0.01" max="1000000" step="0.01" th:value="${beanPrices.large}" required></label>
+            <label>중립 <input type="number" name="medium" min="0.01" max="1000000" step="0.01" th:value="${beanPrices.medium}" required></label>
+            <label>소립 <input type="number" name="small" min="0.01" max="1000000" step="0.01" th:value="${beanPrices.small}" required></label>
+            <label>녹두 <input type="number" name="mung" min="0.01" max="1000000" step="0.01" th:value="${beanPrices.mung}" required></label>
+            <button type="submit">단가 저장</button>
+        </form>
+        <div class="vendor-cost-basis">
+            <span th:text="|박스 ${report.totalBoxUnits().stripTrailingZeros().toPlainString()}개 × 400원|"></span>
+            <span th:text="|비닐 ${report.totalVinylUnits().stripTrailingZeros().toPlainString()}개|"></span>
+        </div>
+    </section>
 
     <section class="panel expense-manager-panel">
         <div class="expense-manager-head">
@@ -187,7 +203,7 @@
         </details>
 
         <div class="expense-auto-note">
-            <strong>참고:</strong> 콩 사용 원가와 손두부 매입원가는 판매·매입 기록에서 자동 계산되므로 월 운영비에 다시 넣지 않아도 됩니다.
+            <strong>참고:</strong> 콩·박스·손두부 매입원가는 자동 계산됩니다. 기존 운영비의 박스·콩값·손두부 매입비 항목은 계산에서 제외합니다. 비닐은 월 총비용만 입력하세요.
         </div>
     </section>
 
@@ -195,12 +211,12 @@
         <article class="panel report-panel">
             <h2>콩 사용 원가</h2>
             <p class="helper">
-                각 사용일 기준으로 그날까지 매입한 같은 종류·원산지 콩의 가중평균 포대단가를 적용합니다.
+                콩 사용 장부의 원료 중량에 위에서 설정한 종류별 kg당 단가를 곱합니다. 완제품 판매중량과 원료 사용중량은 구분합니다.
             </p>
             <div class="table-wrap">
                 <table>
                     <thead>
-                    <tr><th>콩 종류</th><th>원산지</th><th>사용 포대</th><th>사용 kg</th><th>적용 평균단가</th><th>예상 원가</th><th>단가 누락</th></tr>
+                    <tr><th>콩 종류</th><th>원산지</th><th>사용 포대</th><th>사용 kg</th><th>적용 단가</th><th>예상 원가</th><th>단가 누락</th></tr>
                     </thead>
                     <tbody>
                     <tr th:if="${#lists.isEmpty(report.beanCostRows)}"><td colspan="7">해당 월 콩 사용 기록이 없습니다.</td></tr>
@@ -224,11 +240,12 @@
                 <table>
                     <thead><tr><th>분류</th><th>항목</th><th>금액</th></tr></thead>
                     <tbody>
-                    <tr th:each="item : ${expenseItems}">
+                    <tr th:each="item : ${includedExpenseItems}">
                         <td><span class="expense-composition-category" th:text="${item.categoryLabel}">분류</span></td>
                         <td th:text="${item.itemName}">항목</td>
                         <td class="number strong-number" th:text="|${#numbers.formatDecimal(item.amount, 0, 'COMMA', 0, 'POINT')}원|">0원</td>
                     </tr>
+                    <tr><td>자동 원가</td><td>박스 (400원/개)</td><td class="number" th:text="|${#numbers.formatDecimal(report.totalBoxCost(), 0, 'COMMA', 0, 'POINT')}원|"></td></tr>
                     <tr>
                         <td><span class="expense-composition-category">자동 원가</span></td>
                         <td>손두부 매입원가</td>
@@ -260,13 +277,13 @@
             <span>중립→일반 · 소립→곱슬/소립 · 녹두→숙주</span>
             <span>일반·곱슬·소립 시루 1개 = 10kg</span>
             <span>3.5kg 일반·곱슬·숙주 1박스 = 3.5kg</span>
-            <span>원료콩 3,800원/kg · 박스 400원/개</span>
+            <span>콩 종류별 설정 단가 · 박스 400원/개</span>
+            <span>비닐: 박스·시루당 1개, 두절은 거래처·납품일별 5kg당 1개(올림)</span>
             <span>배송비는 같은 거래처의 같은 날짜를 1회 배송으로 계산</span>
         </div>
         <div class="vendor-company-common-note" th:if="${report.unallocatedCompanyExpense.signum() != 0}">
             <p>
-                식비·기타처럼 특정 거래처가 발생시켰다고 보기 어려운 비용은 거래처별 수익성에 억지로 나누지 않습니다.
-                이 금액은 아래 거래처별 예상이익 계산에서는 제외하지만, 위쪽 회사 전체 예상이익에는 그대로 포함됩니다.
+                식비·기타 비용과 판매량이 없어 배부할 수 없는 원가 등은 회사 미배부 비용으로 표시합니다. 회사 전체 손익에 포함됩니다.
             </p>
             <strong th:text="|회사 공통비 ${#numbers.formatDecimal(report.unallocatedCompanyExpense, 0, 'COMMA', 0, 'POINT')}원|"></strong>
         </div>
@@ -278,6 +295,7 @@
                     <th>거래처</th>
                     <th>매출</th>
                     <th>판매중량</th>
+                    <th>박스</th><th>비닐</th><th>배송 횟수</th>
                     <th>직접원가</th>
                     <th>직접이익</th>
                     <th>공장 공통비</th>
@@ -288,13 +306,16 @@
                 </tr>
                 </thead>
                 <tbody>
-                <tr th:if="${#lists.isEmpty(report.vendorRows)}"><td colspan="11">해당 월 판매자료가 없습니다.</td></tr>
+                <tr th:if="${#lists.isEmpty(report.vendorRows)}"><td colspan="14">해당 월 판매자료가 없습니다.</td></tr>
                 <tr th:each="row, status : ${report.vendorRows}"
                     th:classappend="${row.estimatedProfit.signum() < 0} ? ' vendor-loss-row'">
                     <td class="rank" th:text="${status.count}"></td>
                     <td><strong th:text="${row.vendorName}"></strong></td>
                     <td class="number" th:text="|${#numbers.formatDecimal(row.sales, 0, 'COMMA', 0, 'POINT')}원|"></td>
                     <td class="number" th:text="|${#numbers.formatDecimal(row.soldKg, 0, 'COMMA', 1, 'POINT')}kg|"></td>
+                    <td class="number" th:text="${row.boxUnits.stripTrailingZeros().toPlainString()}"></td>
+                    <td class="number" th:text="${row.vinylUnits.stripTrailingZeros().toPlainString()}"></td>
+                    <td class="number" th:text="${row.deliveryCount}"></td>
                     <td class="number" th:text="|${#numbers.formatDecimal(row.directCost, 0, 'COMMA', 0, 'POINT')}원|"></td>
                     <td class="number strong-number vendor-direct-profit-value"
                         th:classappend="${row.directProfit.signum() < 0} ? ' vendor-direct-loss'"
