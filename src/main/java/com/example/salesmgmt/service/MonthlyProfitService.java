@@ -93,7 +93,8 @@ public class MonthlyProfitService {
                 List.copyOf(expenseRows),
                 vendorAnalysis.beanRows(),
                 money(vendorAnalysis.unallocatedCompanyExpense()),
-                vendorAnalysis.rows()
+                vendorAnalysis.rows(),
+                vendorAnalysis.fallbackBeanCost()
         );
     }
 

@@ -69,6 +69,8 @@ public class ProfitController {
         model.addAttribute("expenseItems", monthlyExpenseItemService.getItems(selectedMonth));
         model.addAttribute("expenseCategories", ExpenseCategory.values());
         model.addAttribute("operatingExpenseTotal", report.otherExpenseTotal().subtract(specialItems.tofuPurchaseCost()));
+        model.addAttribute("deliveryExpenseNames", monthlyExpenseItemService.getEffectiveItems(selectedMonth).stream()
+                .filter(item -> VendorProfitAnalysisService.isFuelExpense(item.itemName())).map(MonthlyExpenseItemService.ExpenseItemView::itemName).toList());
         model.addAttribute("beanPrices", monthlyBeanPriceService.get(selectedMonth));
         model.addAttribute("includedExpenseItems", monthlyExpenseItemService.getEffectiveItems(selectedMonth).stream()
                 .filter(item -> !VendorProfitAnalysisService.isAutomaticExpense(item.itemName())).toList());

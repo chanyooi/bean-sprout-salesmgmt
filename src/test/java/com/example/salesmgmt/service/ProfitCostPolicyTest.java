@@ -53,7 +53,7 @@ class ProfitCostPolicyTest {
                 expense(ExpenseCategory.PACKAGING, "박스", "99999"),
                 expense(ExpenseCategory.OTHER, "콩값", "13000000"),
                 expense(ExpenseCategory.PERSONNEL, "인건비", "60000"),
-                expense(ExpenseCategory.DELIVERY, "주유비", "10000"),
+                expense(ExpenseCategory.FACILITY, "주유비", "10000"),
                 expense(ExpenseCategory.WELFARE, "식비", "5000")));
         var rates = mock(MonthlyBeanPriceService.class);
         when(rates.get(month)).thenReturn(new MonthlyBeanPriceService.Prices(
@@ -74,6 +74,14 @@ class ProfitCostPolicyTest {
         assertThat(result.operatingExpense()).isEqualByComparingTo("99000");
         assertThat(result.unallocatedCompanyExpense()).isCloseTo(new BigDecimal("5000"), org.assertj.core.data.Offset.offset(new BigDecimal("0.02")));
         assertThat(result.missingBeanTypes()).isZero();
+        var missing = new BeanUsageCostResult(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, 0, List.of());
+        var estimated = new VendorProfitAnalysisService(salesRepo, expenses,
+                new SpecialItemAccountingService(salesRepo), rates).analyze(month, missing);
+        assertThat(estimated.beanCost()).isEqualByComparingTo("13000000");
+        assertThat(estimated.fallbackBeanCost()).isEqualByComparingTo("13000000");
+        assertThat(estimated.operatingExpense()).isEqualByComparingTo("99000");
+        assertThat(estimated.rows().stream().map(MonthlyProfitReport.VendorProfitRow::deliveryOverhead).reduce(BigDecimal.ZERO, BigDecimal::add)).isEqualByComparingTo("10000");
+        assertThat(estimated.unallocatedCompanyExpense()).isCloseTo(new BigDecimal("5000"), org.assertj.core.data.Offset.offset(new BigDecimal("0.02")));
     }
 
     private MonthlyExpenseItemService.ExpenseItemView expense(ExpenseCategory category, String name, String amount) {

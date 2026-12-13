@@ -148,26 +148,42 @@ public class VendorProfitAnalysisService {
             }
         }
 
+        List<MonthlyExpenseItemService.ExpenseItemView> expenseItems = monthlyExpenseItemService.getEffectiveItems(month);
         var prices = monthlyBeanPriceService.get(month);
         List<BeanUsageCostResult.Row> pricedBeanRows = repriceBeanRows(beanCost, prices);
         Map<BeanType, BigDecimal> usedRawKgByBean = emptyBeanMap();
         for (var row : pricedBeanRows) usedRawKgByBean.merge(row.beanType(), row.usedKg(), BigDecimal::add);
         BigDecimal totalBeanCost = pricedBeanRows.stream().map(BeanUsageCostResult.Row::estimatedCost).reduce(ZERO, BigDecimal::add);
+        BigDecimal enteredBeanBudget = expenseItems.stream().filter(item -> isBeanBudget(item.itemName()))
+                .map(item -> nz(item.amount())).reduce(ZERO, BigDecimal::add);
+        BigDecimal missingWeight = ZERO;
+        for (BeanType type : BeanType.values()) {
+            if (usedRawKgByBean.getOrDefault(type, ZERO).signum() <= 0) {
+                missingWeight = missingWeight.add(totalFinishedKgByBean.getOrDefault(type, ZERO).max(ZERO).multiply(prices.price(type)));
+            }
+        }
+        // 등록된 사용 원가는 유지하고, 수량 누락 종류에만 월 콩값의 남은 금액을 배분한다.
+        BigDecimal fallbackBeanCost = missingWeight.signum() > 0 ? enteredBeanBudget.subtract(totalBeanCost).max(ZERO) : ZERO;
         long missingBeanTypes = 0;
         Map<BeanType, BigDecimal> beanCostPerFinishedKg = emptyBeanMap();
         for (BeanType beanType : BeanType.values()) {
             BigDecimal finishedKg = totalFinishedKgByBean.getOrDefault(beanType, ZERO);
             BigDecimal rawKg = usedRawKgByBean.getOrDefault(beanType, ZERO);
             BigDecimal rawCost = rawKg.multiply(prices.price(beanType));
-            if (finishedKg.signum() > 0 && rawKg.signum() <= 0) missingBeanTypes++;
+            if (finishedKg.signum() > 0 && rawKg.signum() <= 0) {
+                missingBeanTypes++;
+                if (fallbackBeanCost.signum() > 0) {
+                    rawCost = fallbackBeanCost.multiply(finishedKg.multiply(prices.price(beanType)))
+                            .divide(missingWeight, 12, RoundingMode.HALF_UP);
+                }
+            }
             BigDecimal costPerFinishedKg = finishedKg.signum() <= 0
                     ? ZERO
                     : rawCost.divide(finishedKg, 8, RoundingMode.HALF_UP);
             beanCostPerFinishedKg.put(beanType, costPerFinishedKg);
         }
 
-        List<MonthlyExpenseItemService.ExpenseItemView> expenseItems =
-                monthlyExpenseItemService.getEffectiveItems(month);
+        totalBeanCost = totalBeanCost.add(fallbackBeanCost);
 
         CostPools pools = classifyCostPools(expenseItems);
         BigDecimal vinylCostPerUnit = totalVinylUnits.signum() == 0
@@ -265,7 +281,7 @@ public class VendorProfitAnalysisService {
         BigDecimal companyCost = totalBeanCost.add(operatingExpense).add(nz(special.tofuPurchaseCost()));
         BigDecimal allocatedCost = sortedRows.stream().map(MonthlyProfitReport.VendorProfitRow::totalCost).reduce(ZERO, BigDecimal::add);
         return new AnalysisResult(sortedRows, money(companyCost.subtract(allocatedCost)),
-                money(totalBeanCost), money(operatingExpense), pricedBeanRows, missingBeanTypes);
+                money(totalBeanCost), money(operatingExpense), pricedBeanRows, missingBeanTypes, money(fallbackBeanCost));
     }
 
     /**
@@ -295,6 +311,10 @@ public class VendorProfitAnalysisService {
             String name = normalize(item.itemName());
 
             if (isAutomaticExpense(name)) continue;
+            if (isFuelExpense(name)) {
+                delivery = delivery.add(amount);
+                continue;
+            }
             if (category == ExpenseCategory.PACKAGING) {
                 if (Set.of("비닐", "비닐비", "비닐비용", "비닐구매비").contains(name)) {
                     vinyl = vinyl.add(amount);
@@ -322,6 +342,14 @@ public class VendorProfitAnalysisService {
                 packaging,
                 companyCommon
         );
+    }
+
+    public static boolean isBeanBudget(String name) {
+        return Set.of("콩값", "콩원가", "콩사용원가", "콩매입비").contains(normalize(name));
+    }
+
+    public static boolean isFuelExpense(String name) {
+        return Set.of("주유비", "유류비", "배송주유비", "배송유류비", "차량주유비", "차량유류비", "배송비").contains(normalize(name));
     }
 
     public static boolean isAutomaticExpense(String name) {
@@ -407,7 +435,8 @@ public class VendorProfitAnalysisService {
             BigDecimal beanCost,
             BigDecimal operatingExpense,
             List<BeanUsageCostResult.Row> beanRows,
-            long missingBeanTypes
+            long missingBeanTypes,
+            BigDecimal fallbackBeanCost
     ) {
     }
 

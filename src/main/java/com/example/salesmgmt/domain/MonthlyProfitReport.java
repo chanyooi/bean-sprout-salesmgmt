@@ -17,8 +17,10 @@ public record MonthlyProfitReport(
         List<ExpenseRow> expenseRows,
         List<BeanUsageCostResult.Row> beanCostRows,
         BigDecimal unallocatedCompanyExpense,
-        List<VendorProfitRow> vendorRows
+        List<VendorProfitRow> vendorRows,
+        BigDecimal fallbackBeanCost
 ) {
+    public boolean isBeanCostIncomplete() { return missingBeanCostUsageCount > 0 && fallbackBeanCost.signum() <= 0; }
     public BigDecimal totalBoxUnits() { return vendorRows.stream().map(VendorProfitRow::boxUnits).reduce(BigDecimal.ZERO, BigDecimal::add); }
     public BigDecimal totalVinylUnits() { return vendorRows.stream().map(VendorProfitRow::vinylUnits).reduce(BigDecimal.ZERO, BigDecimal::add); }
     public BigDecimal totalBoxCost() { return totalBoxUnits().multiply(new BigDecimal("400")); }
