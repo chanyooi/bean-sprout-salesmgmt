@@ -57,7 +57,6 @@ public class VendorProfitAnalysisService {
 
         Map<String, VendorAccumulator> vendors = new LinkedHashMap<>();
         Map<BeanType, BigDecimal> totalFinishedKgByBean = emptyBeanMap();
-        BigDecimal totalFinishedKg = ZERO;
         BigDecimal totalVinylUnits = ZERO;
         BigDecimal totalTofuResaleQty = ZERO;
         BigDecimal totalBoxUnits = ZERO;
@@ -104,7 +103,6 @@ public class VendorProfitAnalysisService {
             vendor.finishedKgByBean.merge(spec.beanType(), finishedKg, BigDecimal::add);
             vendor.finishedKg = vendor.finishedKg.add(finishedKg);
             totalFinishedKgByBean.merge(spec.beanType(), finishedKg, BigDecimal::add);
-            totalFinishedKg = totalFinishedKg.add(finishedKg);
 
             if (quantity.signum() > 0) {
                 addDeliveryDate(vendor, deliveryDate);
@@ -201,13 +199,16 @@ public class VendorProfitAnalysisService {
         BigDecimal operatingExpense = pools.vinylExpense().add(pools.productionOverhead())
                 .add(pools.deliveryOverhead()).add(pools.packagingOverhead())
                 .add(pools.unallocatedCompanyExpense()).add(totalBoxCost);
+        List<VendorAccumulator> activeVendors = vendors.values().stream()
+                .filter(vendor -> vendor.sales.signum() != 0 || vendor.finishedKg.signum() != 0
+                        || vendor.tofuPurchaseCost.signum() != 0 || !vendor.deliveryDates.isEmpty()
+                        || vendor.boxUnits.signum() != 0 || vendor.vinylUnits.signum() != 0)
+                .sorted(Comparator.comparing(vendor -> vendor.vendorName))
+                .toList();
+        BigDecimal commonExpense = pools.productionOverhead().add(pools.unallocatedCompanyExpense());
         List<MonthlyProfitReport.VendorProfitRow> rows = new ArrayList<>();
-        for (VendorAccumulator vendor : vendors.values()) {
-            if (vendor.sales.signum() == 0
-                    && vendor.finishedKg.signum() == 0
-                    && vendor.tofuPurchaseCost.signum() == 0) {
-                continue;
-            }
+        for (int index = 0; index < activeVendors.size(); index++) {
+            VendorAccumulator vendor = activeVendors.get(index);
 
             BigDecimal beanDirectCost = ZERO;
             for (BeanType beanType : BeanType.values()) {
@@ -225,12 +226,8 @@ public class VendorProfitAnalysisService {
                     .add(vendor.tofuPurchaseCost);
             BigDecimal directProfit = vendor.sales.subtract(directCost);
 
-            // 인건비·월세·전기/수도 같은 생산 공통비는 판매중량 비중으로 배부한다.
-            BigDecimal productionOverhead = totalFinishedKg.signum() == 0
-                    ? ZERO
-                    : pools.productionOverhead().multiply(
-                            vendor.finishedKg.divide(totalFinishedKg, 10, RoundingMode.HALF_UP)
-                    );
+            // 공통비는 매출·중량과 무관하게 해당 월 거래가 있는 거래처에 균등 배부한다.
+            BigDecimal productionOverhead = equalShare(commonExpense, activeVendors.size(), index);
 
             // 차량·배송비는 거래처에 실제 납품한 날짜 수(배송 stop) 비중으로 배부한다.
             BigDecimal deliveryOverhead = totalDeliveryCount == 0
@@ -248,7 +245,7 @@ public class VendorProfitAnalysisService {
                     .add(packagingOverhead);
             BigDecimal totalCost = directCost.add(allocatedOverhead);
             BigDecimal profit = vendor.sales.subtract(totalCost);
-            BigDecimal margin = vendor.sales.signum() == 0
+            BigDecimal margin = vendor.sales.signum() <= 0
                     ? ZERO
                     : profit.multiply(HUNDRED)
                             .divide(vendor.sales, 2, RoundingMode.HALF_UP);
@@ -329,7 +326,7 @@ public class VendorProfitAnalysisService {
             } else if (category == ExpenseCategory.DELIVERY) {
                 delivery = delivery.add(amount);
             } else if (category == ExpenseCategory.WELFARE || category == ExpenseCategory.OTHER) {
-                // 식비·기타 비용은 특정 거래처가 발생시킨 비용으로 보기 어려워 회사 공통비로 남긴다.
+                // 식비·기타 비용도 월 거래처 수로 균등 배부하는 회사 공통비에 포함한다.
                 companyCommon = companyCommon.add(amount);
             }
         }
@@ -342,6 +339,15 @@ public class VendorProfitAnalysisService {
                 packaging,
                 companyCommon
         );
+    }
+
+    // 누적 배부액의 차이를 사용해 1전 단위 반올림 잔액도 빠짐없이 배부한다.
+    static BigDecimal equalShare(BigDecimal total, int count, int index) {
+        if (count <= 0) return ZERO;
+        BigDecimal divisor = BigDecimal.valueOf(count);
+        BigDecimal current = total.multiply(BigDecimal.valueOf(index + 1L)).divide(divisor, 2, RoundingMode.HALF_UP);
+        BigDecimal previous = total.multiply(BigDecimal.valueOf(index)).divide(divisor, 2, RoundingMode.HALF_UP);
+        return current.subtract(previous);
     }
 
     public static boolean isBeanBudget(String name) {

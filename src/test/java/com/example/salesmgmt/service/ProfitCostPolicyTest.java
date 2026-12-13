@@ -54,7 +54,8 @@ class ProfitCostPolicyTest {
                 expense(ExpenseCategory.OTHER, "콩값", "13000000"),
                 expense(ExpenseCategory.PERSONNEL, "인건비", "60000"),
                 expense(ExpenseCategory.FACILITY, "주유비", "10000"),
-                expense(ExpenseCategory.WELFARE, "식비", "5000")));
+                expense(ExpenseCategory.WELFARE, "식비", "5000"),
+                expense(ExpenseCategory.OTHER, "기타비용", "15000")));
         var rates = mock(MonthlyBeanPriceService.class);
         when(rates.get(month)).thenReturn(new MonthlyBeanPriceService.Prices(
                 new BigDecimal("4200"), new BigDecimal("4200"), new BigDecimal("3800"), new BigDecimal("5000")));
@@ -70,18 +71,32 @@ class ProfitCostPolicyTest {
         assertThat(rowB.vinylUnits()).isEqualByComparingTo("11");
         assertThat(rowA.deliveryCount()).isEqualTo(1);
         assertThat(rowA.deliveryOverhead()).isEqualByComparingTo("5000");
+        assertThat(rowA.productionOverhead()).isEqualByComparingTo("40000");
+        assertThat(rowB.productionOverhead()).isEqualByComparingTo("40000");
         assertThat(result.beanCost()).isEqualByComparingTo("221000");
-        assertThat(result.operatingExpense()).isEqualByComparingTo("99000");
-        assertThat(result.unallocatedCompanyExpense()).isCloseTo(new BigDecimal("5000"), org.assertj.core.data.Offset.offset(new BigDecimal("0.02")));
+        assertThat(result.operatingExpense()).isEqualByComparingTo("114000");
+        assertThat(result.unallocatedCompanyExpense()).isCloseTo(BigDecimal.ZERO, org.assertj.core.data.Offset.offset(new BigDecimal("0.02")));
         assertThat(result.missingBeanTypes()).isZero();
         var missing = new BeanUsageCostResult(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, 0, List.of());
         var estimated = new VendorProfitAnalysisService(salesRepo, expenses,
                 new SpecialItemAccountingService(salesRepo), rates).analyze(month, missing);
         assertThat(estimated.beanCost()).isEqualByComparingTo("13000000");
         assertThat(estimated.fallbackBeanCost()).isEqualByComparingTo("13000000");
-        assertThat(estimated.operatingExpense()).isEqualByComparingTo("99000");
+        assertThat(estimated.operatingExpense()).isEqualByComparingTo("114000");
         assertThat(estimated.rows().stream().map(MonthlyProfitReport.VendorProfitRow::deliveryOverhead).reduce(BigDecimal.ZERO, BigDecimal::add)).isEqualByComparingTo("10000");
-        assertThat(estimated.unallocatedCompanyExpense()).isCloseTo(new BigDecimal("5000"), org.assertj.core.data.Offset.offset(new BigDecimal("0.02")));
+        assertThat(estimated.unallocatedCompanyExpense()).isCloseTo(BigDecimal.ZERO, org.assertj.core.data.Offset.offset(new BigDecimal("0.02")));
+    }
+
+    @Test void equalCommonCostsReconcileEvenWhenNotDivisible() {
+        BigDecimal total = new BigDecimal("12040000");
+        BigDecimal sum = BigDecimal.ZERO;
+        for (int i = 0; i < 68; i++) {
+            BigDecimal share = VendorProfitAnalysisService.equalShare(total, 68, i);
+            assertThat(share).isBetween(new BigDecimal("177058.82"), new BigDecimal("177058.83"));
+            sum = sum.add(share);
+        }
+        assertThat(sum).isEqualByComparingTo(total);
+        assertThat(VendorProfitAnalysisService.equalShare(total, 0, 0)).isZero();
     }
 
     private MonthlyExpenseItemService.ExpenseItemView expense(ExpenseCategory category, String name, String amount) {
