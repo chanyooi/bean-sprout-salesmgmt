@@ -103,6 +103,55 @@ class ProfitCostPolicyTest {
                 .isEqualByComparingTo(report.estimatedProfit());
     }
 
+    @Test void adjustedMarginAllocatesAllCommonCostsToPositiveSalesOnly() {
+        var a = new MonthlyProfitReport.VendorProfitRow("A", new BigDecimal("1000"), BigDecimal.ONE,
+                new BigDecimal("400"), new BigDecimal("600"), BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("400"), new BigDecimal("600"),
+                new BigDecimal("60"), 1, BigDecimal.ZERO, BigDecimal.ONE);
+        var b = new MonthlyProfitReport.VendorProfitRow("B", new BigDecimal("200"), BigDecimal.ONE,
+                new BigDecimal("100"), new BigDecimal("100"), BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("100"), new BigDecimal("100"),
+                new BigDecimal("50"), 1, BigDecimal.ZERO, BigDecimal.ONE);
+        var negative = new MonthlyProfitReport.VendorProfitRow("C", new BigDecimal("-20"), BigDecimal.ZERO,
+                BigDecimal.ZERO, new BigDecimal("-20"), BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("-20"),
+                BigDecimal.ZERO, 0, BigDecimal.ZERO, BigDecimal.ZERO);
+        var report = new MonthlyProfitReport(YearMonth.of(2026, 11), new BigDecimal("1180"), 0,
+                new BigDecimal("500"), new BigDecimal("300.01"), new BigDecimal("800.01"), new BigDecimal("379.99"),
+                new BigDecimal("32.20"), 0, List.of(), List.of(), new BigDecimal("300.01"), List.of(a,b,negative), BigDecimal.ZERO);
+        assertThat(report.allocatedCommonCost(a).add(report.allocatedCommonCost(b))).isEqualByComparingTo("300.01");
+        assertThat(report.allocatedCommonCost(negative)).isZero();
+        assertThat(report.adjustedMarginPercent(a)).isEqualByComparingTo("35.00");
+        assertThat(report.adjustedMarginPercent(b)).isEqualByComparingTo("25.00");
+        assertThat(report.adjustedProfit(a).add(report.adjustedProfit(b)).add(report.adjustedProfit(negative))).isEqualByComparingTo(report.estimatedProfit());
+    }
+
+    @Test void productRankingUsesQuantityNotSalesAndExcludesSupplierAndTrays() {
+        YearMonth month = YearMonth.of(2026, 11);
+        var a = new VendorEntity("A", "A", true);
+        var b = new VendorEntity("B", "B", true);
+        var supplier = new VendorEntity("팔공", "팔공", true);
+        var oa = new SalesOrderEntity("a", month.atDay(1), a, null, null, null, null, null);
+        var ob = new SalesOrderEntity("b", month.atDay(1), b, null, null, null, null, null);
+        var os = new SalesOrderEntity("s", month.atDay(1), supplier, null, null, null, null, null);
+        var repo = mock(SalesItemRepository.class);
+        when(repo.findForMonthlyReport(month.atDay(1), month.atEndOfMonth())).thenReturn(List.of(
+                new SalesItemEntity(oa, "3.5kg일반", new BigDecimal("10"), new BigDecimal("2000")),
+                new SalesItemEntity(ob, "3.5kg일반", new BigDecimal("5"), new BigDecimal("5000")),
+                new SalesItemEntity(oa, "3.5kg일반", new BigDecimal("2"), null),
+                new SalesItemEntity(os, "손두부", new BigDecimal("100"), new BigDecimal("1000")),
+                new SalesItemEntity(oa, "손두부", new BigDecimal("4"), new BigDecimal("2000")),
+                new SalesItemEntity(os, "두부판", new BigDecimal("3"), new BigDecimal("1000"))));
+        var ranking = new MonthlySalesReportService(repo).productRankings(month);
+        var boxes = ranking.stream().filter(p -> p.itemName().equals("3.5kg일반")).findFirst().orElseThrow();
+        assertThat(boxes.totalQuantity()).isEqualByComparingTo("17");
+        assertThat(boxes.rows().get(0).vendorName()).isEqualTo("A");
+        assertThat(boxes.rows().get(0).averageUnitPrice()).isEqualByComparingTo("2000");
+        assertThat(boxes.rows().get(0).unpricedQuantity()).isEqualByComparingTo("2");
+        assertThat(ranking.stream().filter(p -> p.itemName().equals("손두부")).findFirst().orElseThrow().totalQuantity()).isEqualByComparingTo("4");
+        assertThat(ranking).noneMatch(p -> p.itemName().equals("두부판"));
+    }
+
     private MonthlyExpenseItemService.ExpenseItemView expense(ExpenseCategory category, String name, String amount) {
         return new MonthlyExpenseItemService.ExpenseItemView(null, category, category.getLabel(), name, new BigDecimal(amount));
     }

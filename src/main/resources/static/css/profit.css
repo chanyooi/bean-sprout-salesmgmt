@@ -176,3 +176,11 @@ body .sc-work-tabs .sc-work-tab.active {
         margin-top: 8px;
     }
 }
+
+/* Monthly product purchase rankings */
+.product-rank-panel .product-rank-group { border: 1px solid #e2e8f0; border-radius: 10px; margin: 8px 0; padding: 10px 14px; }
+.product-rank-group summary { cursor: pointer; line-height: 1.65; }
+.product-rank-group summary strong { margin-right: 12px; }
+.product-rank-group summary span { margin-right: 12px; font-size: .9rem; }
+.product-rank-group .table-wrap { margin-top: 10px; overflow-x: auto; }
+.product-rank-group table { width: 100%; min-width: 600px; }

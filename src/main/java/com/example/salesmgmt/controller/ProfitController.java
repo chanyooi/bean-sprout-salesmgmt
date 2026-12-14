@@ -65,6 +65,7 @@ public class ProfitController {
         var specialItems = specialItemAccountingService.report(selectedMonth);
 
         model.addAttribute("report", report);
+        model.addAttribute("productRankings", monthlySalesReportService.productRankings(selectedMonth));
         model.addAttribute("expenseGroups", monthlyExpenseItemService.getGroups(selectedMonth));
         model.addAttribute("expenseItems", monthlyExpenseItemService.getItems(selectedMonth));
         model.addAttribute("expenseCategories", ExpenseCategory.values());
