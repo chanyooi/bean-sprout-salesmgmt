@@ -1,6 +1,7 @@
 package com.example.salesmgmt.service;
 
 import com.example.salesmgmt.domain.MonthlySalesReport;
+import com.example.salesmgmt.domain.ItemCatalog;
 import com.example.salesmgmt.entity.SalesItemEntity;
 import com.example.salesmgmt.repository.SalesItemRepository;
 import org.springframework.stereotype.Service;
@@ -130,6 +131,47 @@ public class MonthlySalesReportService {
                 List.copyOf(dailyRows)
         );
     }
+
+    @Transactional(readOnly = true)
+    public List<ProductRanking> productRankings(YearMonth month) {
+        Map<String, Map<String, BigDecimal[]>> grouped = new LinkedHashMap<>();
+        for (String name : ItemCatalog.ALL_ITEMS) {
+            if (!Set.of("회수통", "두부판").contains(name)) grouped.put(name, new LinkedHashMap<>());
+        }
+        for (SalesItemEntity item : salesItemRepository.findForMonthlyReport(month.atDay(1), month.atEndOfMonth())) {
+            String name = ItemCatalog.normalizeTemplateLabel(item.getItemName());
+            if (name == null || !grouped.containsKey(name)) continue;
+            var vendor = item.getSalesOrder().getVendor();
+            if ("손두부".equals(name) && vendor.getStatementName() != null && vendor.getStatementName().replaceAll("\\s+", "").contains("팔공")) continue;
+            BigDecimal quantity = item.getQuantity();
+            if (quantity == null || quantity.signum() <= 0) continue;
+            BigDecimal[] totals = grouped.get(name).computeIfAbsent(vendor.getInputName(),
+                    ignored -> new BigDecimal[]{ZERO, ZERO, ZERO});
+            totals[0] = totals[0].add(quantity);
+            if (item.getLineAmount() != null && item.getUnitPrice() != null) {
+                totals[1] = totals[1].add(item.getLineAmount());
+                totals[2] = totals[2].add(quantity);
+            }
+        }
+        List<ProductRanking> result = new ArrayList<>();
+        grouped.forEach((name, vendors) -> {
+            BigDecimal total = vendors.values().stream().map(a -> a[0]).reduce(ZERO, BigDecimal::add);
+            List<ProductVendorRow> rows = vendors.entrySet().stream().map(entry -> {
+                BigDecimal[] a = entry.getValue();
+                return new ProductVendorRow(entry.getKey(), a[0], a[1],
+                        a[2].signum() > 0 ? a[1].divide(a[2], 2, java.math.RoundingMode.HALF_UP) : null,
+                        a[0].subtract(a[2]), a[0].multiply(new BigDecimal("100")).divide(total, 2, java.math.RoundingMode.HALF_UP));
+            }).sorted(Comparator.comparing(ProductVendorRow::quantity).reversed().thenComparing(ProductVendorRow::vendorName)).toList();
+            String unit = name.equals("두절kg") ? "kg" : name.equals("손두부") ? "개" :
+                    name.startsWith("3.5") || name.equals("숙주") ? "박스" : "시루";
+            result.add(new ProductRanking(name, unit, total, rows));
+        });
+        return List.copyOf(result);
+    }
+
+    public record ProductRanking(String itemName, String unit, BigDecimal totalQuantity, List<ProductVendorRow> rows) {}
+    public record ProductVendorRow(String vendorName, BigDecimal quantity, BigDecimal sales,
+                                   BigDecimal averageUnitPrice, BigDecimal unpricedQuantity, BigDecimal sharePercent) {}
 
     private static BigDecimal addAmount(BigDecimal current, BigDecimal lineAmount) {
         return lineAmount == null ? current : current.add(lineAmount);

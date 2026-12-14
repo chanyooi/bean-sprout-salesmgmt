@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>원가·이익</title>
     <link rel="stylesheet" th:href="@{/css/app.css}">
-    <link rel="stylesheet" th:href="@{/css/profit.css(v=20261125_polish1)}">
+    <link rel="stylesheet" th:href="@{/css/profit.css(v=20261214_product_rankings)}">
     <link rel="stylesheet" th:href="@{/css/profit-expense-manager.css(v=20260827_1)}">
     <link rel="stylesheet" th:href="@{/css/mobile-admin-system.css(v=20260813_1)}">
     <link rel="stylesheet" th:href="@{/css/premium-mobile-v2.css(v=20260813_1)}">
@@ -271,8 +271,7 @@
             <div>
                 <h2>거래처별 매출·수익성</h2>
                 <p>
-                    가격 조정은 공헌이익률(매출에서 직접원가·포장비·배송비 차감)을 기준으로 검토합니다.
-                    인건비·월세·전기·수도·식비·기타 공통비는 거래처에 배분하지 않고 회사 전체 손익에서 차감합니다.
+                    가격 조정은 공통비 차감 후 수익률을 참고하고, 거래 유지 여부는 공헌이익도 함께 확인합니다.
                 </p>
             </div>
         </div>
@@ -284,7 +283,7 @@
             <span>콩 종류별 설정 단가 · 박스 400원/개</span>
             <span>비닐: 박스·시루당 1개, 두절은 거래처·납품일별 5kg당 1개(올림)</span>
             <span>배송비는 같은 거래처의 같은 날짜를 1회 배송으로 계산</span>
-            <span>공헌이익률은 고정비 차감 전 관리회계 추정치입니다.</span>
+            <span th:if="${report.commonAllocationAvailable}" th:text="|공통비 배분율 ${#numbers.formatDecimal(report.commonCostRatePercent(), 0, 'COMMA', 2, 'POINT')}% · 양수 매출 비례|"></span>
         </div>
         <div class="vendor-company-common-note">
             <p>거래처 공헌이익 합계 − 회사 공통·미배부 비용 + 매출 정산 차이 = 회사 최종 예상이익</p>
@@ -295,6 +294,7 @@
                 <strong th:text="| · 최종 예상이익 ${#numbers.formatDecimal(report.estimatedProfit, 0, 'COMMA', 0, 'POINT')}원|"></strong>
             </div>
             <p th:if="${report.beanCostIncomplete}">콩 원가 확인 후 이익을 계산합니다.</p>
+            <p>차감 후 수익률은 공통·미배부 비용을 양수 매출에 비례 배분한 참고값입니다. 회사 비용은 중복 차감하지 않습니다.</p>
         </div>
         <div class="table-wrap vendor-profit-table-wrap">
             <table>
@@ -312,12 +312,15 @@
                     <th>직접·배송 비용</th>
                     <th>공헌이익</th>
                     <th>공헌이익률</th>
+                    <th>배분 공통비</th>
+                    <th>차감 후 이익</th>
+                    <th>차감 후 수익률</th>
                 </tr>
                 </thead>
                 <tbody>
-                <tr th:if="${#lists.isEmpty(report.vendorRows)}"><td colspan="13">해당 월 판매자료가 없습니다.</td></tr>
+                <tr th:if="${#lists.isEmpty(report.vendorRows)}"><td colspan="16">해당 월 판매자료가 없습니다.</td></tr>
                 <tr th:each="row, status : ${report.vendorRows}"
-                    th:classappend="${row.estimatedProfit.signum() < 0} ? ' vendor-loss-row'">
+                    th:classappend="${report.commonAllocationAvailable and report.adjustedProfit(row).signum() < 0} ? ' vendor-loss-row'">
                     <td class="rank" th:text="${status.count}"></td>
                     <td><strong th:text="${row.vendorName}"></strong></td>
                     <td class="number" th:text="|${#numbers.formatDecimal(row.sales, 0, 'COMMA', 0, 'POINT')}원|"></td>
@@ -334,10 +337,35 @@
                     <td class="number" th:text="|${#numbers.formatDecimal(row.totalCost, 0, 'COMMA', 0, 'POINT')}원|"></td>
                     <td class="number strong-number vendor-profit-value" th:text="${report.beanCostIncomplete ? '계산 보류' : #numbers.formatDecimal(row.estimatedProfit, 0, 'COMMA', 0, 'POINT') + '원'}"></td>
                     <td class="number strong-number" th:text="${report.beanCostIncomplete ? '—' : row.sales.signum() <= 0 ? '산출 불가' : #numbers.formatDecimal(row.estimatedProfitMarginPercent, 0, 'COMMA', 2, 'POINT') + '%'}"></td>
+                    <td class="number" th:text="${!report.commonAllocationAvailable ? '—' : #numbers.formatDecimal(report.allocatedCommonCost(row), 0, 'COMMA', 0, 'POINT') + '원'}"></td>
+                    <td class="number strong-number" th:text="${!report.commonAllocationAvailable ? '계산 보류' : #numbers.formatDecimal(report.adjustedProfit(row), 0, 'COMMA', 0, 'POINT') + '원'}"></td>
+                    <td class="number strong-number" th:text="${!report.commonAllocationAvailable ? '—' : row.sales.signum() <= 0 ? '산출 불가' : #numbers.formatDecimal(report.adjustedMarginPercent(row), 0, 'COMMA', 2, 'POINT') + '%'}"></td>
                 </tr>
                 </tbody>
             </table>
         </div>
+    </section>
+    <section class="panel product-rank-panel" id="product-rankings">
+        <div class="panel-heading"><div><h2>품목별 거래처 구매량 순위</h2><p>선택 월 납품 수량 기준 · 품목을 펼치면 전체 순위와 평균 단가를 확인할 수 있습니다.</p></div></div>
+        <details class="product-rank-group" th:each="product : ${productRankings}">
+            <summary>
+                <strong th:text="${product.itemName}"></strong>
+                <span th:text="|전체 ${#numbers.formatDecimal(product.totalQuantity, 0, 'COMMA', 3, 'POINT')} ${product.unit}|"></span>
+                <span th:if="${!#lists.isEmpty(product.rows)}" th:text="|1위 ${product.rows[0].vendorName} · ${#numbers.formatDecimal(product.rows[0].quantity, 0, 'COMMA', 3, 'POINT')} ${product.unit}|"></span>
+                <span th:if="${#lists.isEmpty(product.rows)}">납품 없음</span>
+            </summary>
+            <div class="table-wrap" th:if="${!#lists.isEmpty(product.rows)}">
+                <table><thead><tr><th>순위</th><th>거래처</th><th>구매량</th><th>품목 비중</th><th>확정 매출</th><th>평균 납품단가</th></tr></thead>
+                <tbody><tr th:each="buyer, status : ${product.rows}">
+                    <td th:text="${status.count}"></td>
+                    <td th:text="${buyer.vendorName}"></td>
+                    <td class="number" th:text="|${buyer.quantity.stripTrailingZeros().toPlainString()} ${product.unit}|"></td>
+                    <td class="number" th:text="|${#numbers.formatDecimal(buyer.sharePercent, 0, 'COMMA', 2, 'POINT')}%|"></td>
+                    <td class="number" th:text="|${#numbers.formatDecimal(buyer.sales, 0, 'COMMA', 0, 'POINT')}원|"></td>
+                    <td class="number"><span th:text="${buyer.averageUnitPrice == null ? '미등록' : #numbers.formatDecimal(buyer.averageUnitPrice, 0, 'COMMA', 0, 'POINT') + '원'}"></span><small th:if="${buyer.unpricedQuantity.signum() > 0}"> (일부 단가 미등록)</small></td>
+                </tr></tbody></table>
+            </div>
+        </details>
     </section>
 </main>
     <script defer th:src="@{/js/premium-mobile-v2.js(v=20261125_flat)}"></script>
