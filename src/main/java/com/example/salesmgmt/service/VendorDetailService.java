@@ -200,7 +200,7 @@ public class VendorDetailService {
     @Transactional(readOnly = true)
     public DailyTrend dailyTrend(Long vendorId, YearMonth month, List<Long> requested) {
         var vendor = vendorRepository.findById(vendorId).orElseThrow();
-        boolean compare = mart(vendor) && !isPayableVendor(vendor);
+        boolean compare = !isPayableVendor(vendor);
         var own = new LinkedHashMap<String, BigDecimal[]>();
         var others = new LinkedHashMap<String, BigDecimal[]>();
         LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Seoul"));
@@ -220,8 +220,8 @@ public class VendorDetailService {
         int size = indexes.size();
         var options = new LinkedHashMap<Long,String>();
         if (compare) for (var v : vendorRepository.findAllByOrderByInputNameAsc()) {
-            if (!v.getId().equals(vendorId) && mart(v) && !isPayableVendor(v))
-                options.put(v.getId(), v.getInputName());
+            if (!v.getId().equals(vendorId))
+                options.put(v.getId(), v.getInputName() + (isPayableVendor(v) ? " (지급처)" : ""));
         }
         var rows = compare ? salesItemRepository.findForMonthlyReport(start, end)
                 : salesItemRepository.findForVendorPeriod(vendorId, start, end);
@@ -229,7 +229,7 @@ public class VendorDetailService {
         for (var item : rows) {
             var order = item.getSalesOrder();
             var v = order.getVendor();
-            if (options.containsKey(v.getId()) && indexes.containsKey(order.getDeliveryDate())
+            if (mart(v) && !isPayableVendor(v) && options.containsKey(v.getId()) && indexes.containsKey(order.getDeliveryDate())
                     && !order.getDeliveryDate().isBefore(month.atDay(1))) peers.add(v.getId());
         }
         if (requested != null) {

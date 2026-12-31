@@ -7,13 +7,15 @@
   let data, loading = false, start;
   const picker = find('.vd-picker'), options = find('.vd-options'), search = find('.vd-picker input');
   const storageKey = 'vendor-peers:' + location.pathname;
-  let requested = null, temporary = false;
+  let requested = [], temporary = false;
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
+    if (saved === "auto") requested = null;
     if (Array.isArray(saved)) requested = saved.filter(x => /^\d+$/.test(x));
   } catch { temporary = true; }
   function updatePicker() {
     picker.hidden = !data.mart;
+    if (!picker.hidden && requested !== null && !requested.length) picker.open = true;
     search.value = '';
     options.replaceChildren();
     const selected = new Set(data.selected.map(String));
@@ -25,7 +27,7 @@
       label.append(box, name);
       options.append(label);
     }
-    find('.vd-picker summary').textContent = '비교 마트 설정 · '+(requested === null?'자동 ':'직접 선택 ')+data.peers+'곳';
+    find('.vd-picker summary').textContent = '비교 거래처 설정 · 전체 '+Object.keys(data.options).length+'곳 중 '+(requested === null?'자동 ':'직접 선택 ')+data.peers+'곳';
   }
   search.oninput = () => {
     for (const label of options.children) label.hidden = !label.textContent.includes(search.value.trim());
@@ -35,7 +37,7 @@
     if (loading) return;
     requested = ids;
     try {
-      if (ids === null) localStorage.removeItem(storageKey);
+      if (ids === null) localStorage.setItem(storageKey, JSON.stringify("auto"));
       else localStorage.setItem(storageKey, JSON.stringify(ids));
     } catch { temporary = true; }
     data = null;
@@ -100,7 +102,7 @@
     const avg = (data.others[key] || Array(n+h).fill(0)).map(x => x/(peers || 1));
     body.hidden = false;
     find('.vd-key b+b').hidden = !peers;
-    note.textContent = (temporary?'설정이 이 화면에서만 유지됩니다. ':'')+'일요일 제외 · '+(peers ? (requested === null?'이달 주문이 있는 다른 마트 ':'직접 선택한 마트 ')+peers+'곳의 매장당 평균. ' :
+    note.textContent = (temporary?'설정이 이 화면에서만 유지됩니다. ':'')+'일요일 제외 · '+(peers ? (requested === null?'이달 주문이 있는 다른 마트 ':'직접 선택한 거래처 ')+peers+'곳의 거래처당 평균. ' :
       data.mart ? '비교 대상 없음. ' : '') +
       '주문 기록이 없는 날은 0으로 계산합니다.' + (!data.own[key] ? ' 해당 항목의 거래 기록이 없습니다.' : '');
     const w = Math.max(300,plot.clientWidth), left = w<500?64:90, span = w-left-14;
@@ -142,7 +144,7 @@
       return line+' · '+(diff>0?'+':'')+fmt(diff)+(before>0?' ('+(diff>0?'+':'')+(100*diff/before).toFixed(1)+'%)':'');
     }
     find('.vd-read').textContent = nav.dataset.month+'-'+String(data.dates[pos]).padStart(2,'0')+'  |  전주 같은 요일 대비\n'+
-      describe('이 거래처',own)+(peers?'\n'+describe('다른 마트 평균',avg):'');
+      describe('이 거래처',own)+(peers?'\n'+describe('비교 거래처 평균',avg):'');
     svg.onclick = e => {
       range.value = 1+Math.round(((e.clientX-svg.getBoundingClientRect().left)*w/svg.clientWidth-left)/span*(n-1));
       draw();
