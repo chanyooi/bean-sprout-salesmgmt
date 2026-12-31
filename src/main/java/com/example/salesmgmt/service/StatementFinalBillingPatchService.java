@@ -155,7 +155,17 @@ public class StatementFinalBillingPatchService {
                 BigDecimal total = displayedTotal != null ? displayedTotal : sumLineAmounts(items);
                 writeFinalBillingAmount(sheet, total);
                 formats.apply(sheet);
-                if (ranking != null) ranking.add(sheet.getSheetName(), total);
+                String name = sheet.getSheetName();
+                if (ApoSales.matches(name) || (!items.isEmpty() &&
+                        ApoSales.matches(items.getFirst().getSalesOrder().getVendor().getInputName()))) {
+                    ApoSales split = ApoSales.empty();
+                    for (var item : items) split = split.add(item.getItemName(),
+                            ReceivableBillingAdjustmentService.signedVendorLedgerAmount(item));
+                    split = new ApoSales(split.tofu(), split.sprouts(), total.subtract(split.tofu()).subtract(split.sprouts()));
+                    split.appendTo(sheet);
+                    if (ranking != null) ranking.breakdown(name, split);
+                }
+                if (ranking != null) ranking.add(name, total);
             }
 
             // 최종 청구금액 자체는 숫자로 확정하고, 나머지 템플릿 수식은

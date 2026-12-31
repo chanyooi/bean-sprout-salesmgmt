@@ -8,6 +8,7 @@ import com.example.salesmgmt.repository.VendorRepository;
 import com.example.salesmgmt.service.PriceManagementService;
 import com.example.salesmgmt.service.SalesManagementService;
 import com.example.salesmgmt.service.VendorDetailService;
+import com.example.salesmgmt.service.ApoSales;
 import com.example.salesmgmt.service.VendorManagementService;
 import com.example.salesmgmt.service.VendorRegistrationService;
 import org.springframework.stereotype.Controller;
@@ -169,6 +170,11 @@ public class VendorHubController {
                 .orElseThrow(() -> new IllegalArgumentException("거래처를 찾을 수 없습니다."));
 
         model.addAttribute("detail", detail);
+        if (ApoSales.matches(detail.vendorName()) || ApoSales.matches(detail.statementName())) {
+            ApoSales split = ApoSales.empty();
+            for (var row : detail.orderItems()) split = split.add(row.itemName(), row.lineAmount());
+            if (!detail.orderItems().isEmpty()) model.addAttribute("apoSales", split);
+        }
         model.addAttribute("profile", profile);
         model.addAttribute("vendor", vendor);
         model.addAttribute("routeCodes", RouteCode.values());

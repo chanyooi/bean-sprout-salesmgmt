@@ -15,6 +15,8 @@ final class RankedStatements {
     private final boolean includeZero;
     private final List<Entry> entries = new ArrayList<>();
     private int removed;
+    private final Map<String, ApoSales> splits = new HashMap<>();
+    void breakdown(String name, ApoSales split) { splits.put(name, split); }
 
     RankedStatements(YearMonth month, boolean includeZero) {
         this.month = month;
@@ -76,6 +78,10 @@ final class RankedStatements {
             cell.setCellValue(label);
             cell.setCellStyle(heading);
         }
+        if (entries.stream().anyMatch(e -> splits.containsKey(e.name()))) {
+            ApoSales.headers(headers, 3, heading);
+            for (int col = 3; col <= 5; col++) summary.setColumnWidth(col, 20 * 256);
+        }
         int rank = 0;
         for (Entry e : entries) {
             book.setSheetOrder(e.name(), ++rank);
@@ -90,6 +96,7 @@ final class RankedStatements {
             name.setCellStyle(linkStyle);
             row.createCell(2).setCellValue(e.amount().doubleValue());
             row.getCell(2).setCellStyle(money);
+            if (splits.containsKey(e.name())) splits.get(e.name()).write(row, 3, money);
         }
         book.setActiveSheet(0);
         book.setSelectedTab(0);
