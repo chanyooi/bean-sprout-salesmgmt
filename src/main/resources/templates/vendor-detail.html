@@ -13,7 +13,7 @@
     <link rel="stylesheet" th:href="@{/css/vendor-detail-mobile-polish.css(v=20260827_1)}">
     <link rel="stylesheet" th:href="@{/css/sales-trend.css(v=20261201_signed)}">
     <link rel="stylesheet" th:href="@{/css/songcheon-ui.css(v=20261126_headings)}">
-    <link rel="stylesheet" th:href="@{/css/vendor-daily.css(v=3)}">
+    <link rel="stylesheet" th:href="@{/css/vendor-daily.css(v=4)}">
 </head>
 <body>
 <main class="vendor-v2-shell">
@@ -124,7 +124,7 @@
 
 
     <section class="v2-panel sales-trend-panel" th:attr="aria-label=${detail.payable ? '거래처 월별 지급액 추이' : '거래처 월별 매출 추이'}">
-        <div class="vd-nav" th:unless="${detail.payable}" th:data-url="@{/vendor-management/{id}/daily-trend(id=${detail.vendorId},month=${selectedMonth})}" th:data-month="${selectedMonth}">
+        <div class="vd-nav" th:unless="${detail.payable}" th:data-url="@{/vendor-management/{id}/daily-trend(id=${detail.vendorId},month=${selectedMonth})}" th:data-month="${selectedMonth}" th:data-current="${detail.vendorId}" th:data-name="${detail.vendorName}">
             <button type="button" aria-pressed="true">‹ 월별</button>
             <button type="button" aria-pressed="false">일별 ›</button>
         </div>
@@ -145,15 +145,20 @@
             </div>
             <details class="vd-picker" hidden>
                 <summary>비교 거래처 설정</summary>
-                <p>이 거래처의 설정을 이 브라우저에 저장합니다. 직접 선택한 거래처는 주문이 없는 날에도 평균에 포함됩니다.</p>
+                <p>이 브라우저에서 모든 거래처와 조회 월에 같은 목록을 사용합니다. 보고 있는 거래처는 평균에서 자동으로 제외합니다. 직접 선택한 거래처는 주문이 없는 날에도 평균에 포함됩니다.</p>
                 <input type="search" placeholder="거래처 이름 검색" aria-label="비교 거래처 검색">
                 <div class="vd-options"></div>
                 <button type="button" class="vd-auto">마트 자동 평균</button>
                 <button type="button" class="vd-clear">모두 해제</button>
-                <button type="button" class="vd-save">선택 적용</button>
+                <button type="button" class="vd-save">전체 거래처에 저장</button>
             </details>
             <p class="vd-note" role="status"></p>
             <div class="vd-body" hidden>
+                <div class="vd-scale">
+                    <button type="button" aria-pressed="true">등락 비교 (%)</button>
+                    <button type="button" aria-pressed="false">실제 금액·수량</button>
+                </div>
+                <p class="vd-base"></p>
                 <div class="vd-key"><b>● 이 거래처</b> <b>◆ 비교 거래처 평균</b></div>
                 <div class="vd-plot"></div>
                 <div class="vd-read" aria-live="polite"></div>
@@ -292,6 +297,6 @@
 <script defer th:src="@{/js/sales-trend.js(v=20261201_signed)}"></script>
 <script src="https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=iwii3ygty2&submodules=geocoder"></script>
 <script defer th:src="@{/js/vendor-address-location.js(v=20261127_2)}"></script>
-<script defer th:src="@{/js/vendor-daily.js(v=3)}"></script>
+<script defer th:src="@{/js/vendor-daily.js(v=4)}"></script>
 </body>
 </html>
