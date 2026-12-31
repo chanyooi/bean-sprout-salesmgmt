@@ -27,12 +27,12 @@ class VendorDetailPayableTest {
             var v = vendors.save(new VendorEntity(name,name,true));
             if (id == null) id = v.getId();
             var order = orders.save(new SalesOrderEntity("trend"+i, LocalDate.of(2026,7,2),v,null,null,null,"test",++i));
-            items.save(new SalesItemEntity(order,"손두부",BigDecimal.valueOf(i), BigDecimal.TEN));
+            items.save(new SalesItemEntity(order,"일반콩나물",BigDecimal.valueOf(i), BigDecimal.TEN));
         }
         var data = service.dailyTrend(id,YearMonth.of(2026,7));
         assertThat(data.peers()).isEqualTo(2);
         assertThat(data.own().get("매출액")[0]).isEqualByComparingTo("0");
-        assertThat(data.own().get("손두부")[1]).isEqualByComparingTo("1");
+        assertThat(data.own().get("일반콩나물")[1]).isEqualByComparingTo("1");
         assertThat(data.others().get("매출액")[1]).isEqualByComparingTo("50");
     }
 
