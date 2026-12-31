@@ -18,3 +18,8 @@
 .vd-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));max-height:min(50vh,520px);overflow:auto;margin:10px 0}
 .vd-options label{display:flex;align-items:center;gap:6px;padding:8px}
 .vd-options input[type=checkbox]{width:17px;height:17px}
+
+.vd-scale{display:flex;gap:6px;margin:14px 0 6px;flex-wrap:wrap}
+.vd-scale button{border:1px solid #c7d3e2;border-radius:9px;padding:9px 14px;background:white;color:#23466b;cursor:pointer}
+.vd-scale button[aria-pressed=true]{background:#174f93;color:white}
+.vd-base{font-size:13px;color:#42566c;margin:8px 0 12px}
