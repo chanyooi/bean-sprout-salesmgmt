@@ -20,6 +20,22 @@ class VendorDetailPayableTest {
     @Autowired SalesOrderRepository orders;
     @Autowired SalesItemRepository items;
 
+    @Test void dailyAverageExcludesSelfAndNonMartsAndPadsMissingDates() {
+        Long id = null;
+        int i = 0;
+        for (String name : java.util.List.of("본점마트","다른마트","작은마트","식당")) {
+            var v = vendors.save(new VendorEntity(name,name,true));
+            if (id == null) id = v.getId();
+            var order = orders.save(new SalesOrderEntity("trend"+i, LocalDate.of(2026,7,2),v,null,null,null,"test",++i));
+            items.save(new SalesItemEntity(order,"일반콩나물",BigDecimal.valueOf(i), BigDecimal.TEN));
+        }
+        var data = service.dailyTrend(id,YearMonth.of(2026,7));
+        assertThat(data.peers()).isEqualTo(2);
+        assertThat(data.own().get("매출액")[0]).isEqualByComparingTo("0");
+        assertThat(data.own().get("일반콩나물")[1]).isEqualByComparingTo("1");
+        assertThat(data.others().get("매출액")[1]).isEqualByComparingTo("50");
+    }
+
     @Test void legacyAndNewPalgongAmountsAreNegativeWithoutLosingReturnCredit() {
         var vendor = vendors.save(new VendorEntity("팔공", "팔공", true));
         history.save(new VendorHistoricalMonthlySpendEntity(vendor, LocalDate.of(2026,1,1), new BigDecimal("906000")));

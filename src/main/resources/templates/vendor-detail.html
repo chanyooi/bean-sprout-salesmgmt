@@ -13,6 +13,7 @@
     <link rel="stylesheet" th:href="@{/css/vendor-detail-mobile-polish.css(v=20260827_1)}">
     <link rel="stylesheet" th:href="@{/css/sales-trend.css(v=20261201_signed)}">
     <link rel="stylesheet" th:href="@{/css/songcheon-ui.css(v=20261126_headings)}">
+    <link rel="stylesheet" th:href="@{/css/vendor-daily.css(v=1)}">
 </head>
 <body>
 <main class="vendor-v2-shell">
@@ -123,6 +124,11 @@
 
 
     <section class="v2-panel sales-trend-panel" th:attr="aria-label=${detail.payable ? '거래처 월별 지급액 추이' : '거래처 월별 매출 추이'}">
+        <div class="vd-nav" th:unless="${detail.payable}" th:data-url="@{/vendor-management/{id}/daily-trend(id=${detail.vendorId},month=${selectedMonth})}" th:data-month="${selectedMonth}">
+            <button type="button" aria-pressed="true">‹ 월별</button>
+            <button type="button" aria-pressed="false">일별 ›</button>
+        </div>
+        <div class="vd-month">
         <div class="sales-trend-heading">
             <div><h2 th:text="|${selectedYear}년 월별 ${detail.payable ? '지급액' : '매출'} 추이|">월별 매출 추이</h2><p th:text="${detail.payable ? '지급액은 음수, 반환 차감액은 양수로 표시됩니다.' : '월별 금액의 증가와 감소를 확인하세요.'}"></p></div>
         </div>
@@ -131,6 +137,21 @@
                  th:data-label="${point.month}" th:data-amount="${point.amount}"></div>
         </div>
         <p class="sales-trend-hint">2026년 6월 이전에 직접 등록한 금액도 포함됩니다. 진행 중인 달은 아직 집계 중입니다.</p>
+        </div>
+        <div class="vd-day" hidden>
+            <div class="vd-tools">
+                <h2 th:text="|${selectedMonth} 일별 추이|"></h2>
+                <select aria-label="매출액 또는 품목별 수량"></select>
+            </div>
+            <p class="vd-note" role="status"></p>
+            <div class="vd-body" hidden>
+                <div class="vd-key"><b>● 이 거래처</b> <b>◆ 다른 마트 평균</b></div>
+                <div class="vd-plot"></div>
+                <div class="vd-read" aria-live="polite"></div>
+                <input type="range" aria-label="비교 날짜" min="1" step="1">
+                <small>그래프를 누르거나 날짜 막대를 움직여 전주 같은 요일과 비교하세요. 오늘은 집계 중입니다.</small>
+            </div>
+        </div>
     </section>
     <section class="detail-grid">
         <div>
@@ -262,5 +283,6 @@
 <script defer th:src="@{/js/sales-trend.js(v=20261201_signed)}"></script>
 <script src="https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=iwii3ygty2&submodules=geocoder"></script>
 <script defer th:src="@{/js/vendor-address-location.js(v=20261127_2)}"></script>
+<script defer th:src="@{/js/vendor-daily.js(v=1)}"></script>
 </body>
 </html>
