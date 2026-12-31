@@ -36,6 +36,16 @@
     <div class="alert success" th:if="${successMessage}" th:text="${successMessage}"></div>
     <div class="alert error" th:if="${errorMessage}" th:text="${errorMessage}"></div>
 
+    <section class="v2-panel" th:if="${apoSales != null}">
+        <h2 th:text="|${selectedMonth} 품목별 매출|">품목별 매출</h2>
+        <div style="display:flex;flex-wrap:wrap;gap:16px 32px;margin-top:12px">
+            <span>두부 <strong th:text="|${#numbers.formatDecimal(apoSales.tofu,1,'COMMA',0,'POINT')}원|"></strong></span>
+            <span>콩나물 <strong th:text="|${#numbers.formatDecimal(apoSales.sprouts,1,'COMMA',0,'POINT')}원|"></strong></span>
+            <span>기타·조정 <strong th:text="|${#numbers.formatDecimal(apoSales.other,1,'COMMA',0,'POINT')}원|"></strong></span>
+        </div>
+        <small>주문 내역 기준 · 숙주와 회수통은 기타·조정에 포함됩니다.</small>
+    </section>
+
     <section id="vendor-info" class="v2-panel vendor-detail-basic-info" th:if="${profile != null}">
         <div class="vendor-basic-head">
             <div>

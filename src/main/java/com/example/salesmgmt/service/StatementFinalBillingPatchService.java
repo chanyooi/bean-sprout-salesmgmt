@@ -55,6 +55,15 @@ public class StatementFinalBillingPatchService {
             return result;
         }
 
+        return monthly(result, month, null);
+    }
+
+    @Transactional(readOnly = true)
+    public StatementWorkbookResult patchRanked(StatementWorkbookResult result, YearMonth month, boolean includeZero) {
+        return monthly(result, month, new RankedStatements(month, includeZero));
+    }
+
+    private StatementWorkbookResult monthly(StatementWorkbookResult result, YearMonth month, RankedStatements ranking) {
         LocalDate queryStart = month.minusMonths(1).atDay(26);
         LocalDate queryEnd = month.atEndOfMonth();
         List<SalesItemEntity> allItems = salesItemRepository.findForMonthlyReport(
@@ -78,10 +87,10 @@ public class StatementFinalBillingPatchService {
                 sheetName -> billingItems(
                         byStatementName.getOrDefault(normalize(sheetName), List.of()),
                         periodFor(normalize(sheetName), month)
-                )
+                ), ranking
         );
 
-        return copyWithBytes(result, patched);
+        return ranking == null ? copyWithBytes(result, patched) : ranking.result(result, patched);
     }
 
     /** 거래처 상세에서 한 거래처만 받는 명세서도 같은 기준으로 맞춥니다. */
@@ -121,13 +130,13 @@ public class StatementFinalBillingPatchService {
                         period.end()
                 ))
                 .toList();
-        byte[] patched = patchWorkbook(result.fileBytes(), ignored -> periodItems);
+        byte[] patched = patchWorkbook(result.fileBytes(), ignored -> periodItems, null);
         return copyWithBytes(result, patched);
     }
 
     private byte[] patchWorkbook(
             byte[] source,
-            BillingItemsResolver resolver
+            BillingItemsResolver resolver, RankedStatements ranking
     ) {
         try (
                 XSSFWorkbook workbook = new XSSFWorkbook(
@@ -135,6 +144,7 @@ public class StatementFinalBillingPatchService {
                 );
                 ByteArrayOutputStream output = new ByteArrayOutputStream()
         ) {
+            var formats = new RankedStatements.IntegerFormats(workbook);
             for (int sheetIndex = 0;
                  sheetIndex < workbook.getNumberOfSheets();
                  sheetIndex++) {
@@ -142,14 +152,27 @@ public class StatementFinalBillingPatchService {
                 List<SalesItemEntity> items = resolver.resolve(sheet.getSheetName());
                 writeItemSummary(sheet, items);
                 BigDecimal displayedTotal = writeDailyAmountTotal(sheet);
-                writeFinalBillingAmount(sheet, displayedTotal != null
-                        ? displayedTotal : sumLineAmounts(items));
+                BigDecimal total = displayedTotal != null ? displayedTotal : sumLineAmounts(items);
+                writeFinalBillingAmount(sheet, total);
+                formats.apply(sheet);
+                String name = sheet.getSheetName();
+                if (ApoSales.matches(name) || (!items.isEmpty() &&
+                        ApoSales.matches(items.getFirst().getSalesOrder().getVendor().getInputName()))) {
+                    ApoSales split = ApoSales.empty();
+                    for (var item : items) split = split.add(item.getItemName(),
+                            ReceivableBillingAdjustmentService.signedVendorLedgerAmount(item));
+                    split = new ApoSales(split.tofu(), split.sprouts(), total.subtract(split.tofu()).subtract(split.sprouts()));
+                    split.appendTo(sheet);
+                    if (ranking != null) ranking.breakdown(name, split);
+                }
+                if (ranking != null) ranking.add(name, total);
             }
 
             // 최종 청구금액 자체는 숫자로 확정하고, 나머지 템플릿 수식은
             // 필요하면 Excel에서 다시 계산하도록 유지합니다.
             workbook.setForceFormulaRecalculation(true);
             removeStatementBackgroundFills(workbook);
+            if (ranking != null) ranking.finish(workbook);
             workbook.write(output);
             return output.toByteArray();
         } catch (IOException exception) {

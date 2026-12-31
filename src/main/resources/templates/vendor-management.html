@@ -24,6 +24,14 @@
         </div>
     </section>
 
+    <form class="v2-panel" method="post" th:action="@{/statements/ranked-download}"
+          style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:16px">
+        <label>정산 월 <input type="month" name="month" required th:value="${statementMonth}"></label>
+        <label><input type="checkbox" name="includeZero" value="true" checked> 0원 거래처 포함</label>
+        <button type="submit" class="primary-link" style="cursor:pointer;border:0">전체 명세서 다운로드 (매출순)</button>
+        <small>엑셀 한 파일 · 최종 청구금액이 큰 순서 · 요약표에서 거래처명 클릭</small>
+    </form>
+
     <div class="alert success" th:if="${successMessage}" th:text="${successMessage}"></div>
     <div class="alert error" th:if="${errorMessage}" th:text="${errorMessage}"></div>
 

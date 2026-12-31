@@ -203,6 +203,23 @@ public class StatementController {
         return fileResponse(result);
     }
 
+    @PostMapping("/ranked-download")
+    public ResponseEntity<byte[]> downloadRanked(
+            @RequestParam String month,
+            @RequestParam(defaultValue = "false") boolean includeZero
+    ) {
+        try {
+            YearMonth selected = YearMonth.parse(month);
+            var template = statementTemplateStorageService.resolveAndSaveIfUploaded(null);
+            var source = statementWorkbookService.generate(template, selected, includeZero);
+            return fileResponse(finalBillingPatchService.patchRanked(source, selected, includeZero));
+        } catch (DateTimeParseException ex) {
+            return badRequest("정산 월을 확인해주세요.");
+        } catch (IllegalArgumentException ex) {
+            return badRequest(ex.getMessage());
+        }
+    }
+
     @PostMapping("/download")
     public ResponseEntity<byte[]> download(
             @RequestParam(value = "templateFile", required = false) MultipartFile templateFile,
