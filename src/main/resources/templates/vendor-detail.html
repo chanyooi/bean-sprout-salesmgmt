@@ -13,7 +13,7 @@
     <link rel="stylesheet" th:href="@{/css/vendor-detail-mobile-polish.css(v=20260827_1)}">
     <link rel="stylesheet" th:href="@{/css/sales-trend.css(v=20261201_signed)}">
     <link rel="stylesheet" th:href="@{/css/songcheon-ui.css(v=20261126_headings)}">
-    <link rel="stylesheet" th:href="@{/css/vendor-daily.css(v=1)}">
+    <link rel="stylesheet" th:href="@{/css/vendor-daily.css(v=2)}">
 </head>
 <body>
 <main class="vendor-v2-shell">
@@ -143,6 +143,15 @@
                 <h2 th:text="|${selectedMonth} 일별 추이|"></h2>
                 <select aria-label="매출액 또는 품목별 수량"></select>
             </div>
+            <details class="vd-picker" hidden>
+                <summary>비교 마트 설정</summary>
+                <p>이 거래처의 설정을 이 브라우저에 저장합니다. 직접 선택한 마트는 주문이 없는 날에도 평균에 포함됩니다.</p>
+                <input type="search" placeholder="마트 이름 검색" aria-label="비교 마트 검색">
+                <div class="vd-options"></div>
+                <button type="button" class="vd-auto">자동 평균 복원</button>
+                <button type="button" class="vd-clear">모두 해제</button>
+                <button type="button" class="vd-save">선택 적용</button>
+            </details>
             <p class="vd-note" role="status"></p>
             <div class="vd-body" hidden>
                 <div class="vd-key"><b>● 이 거래처</b> <b>◆ 다른 마트 평균</b></div>
@@ -283,6 +292,6 @@
 <script defer th:src="@{/js/sales-trend.js(v=20261201_signed)}"></script>
 <script src="https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=iwii3ygty2&submodules=geocoder"></script>
 <script defer th:src="@{/js/vendor-address-location.js(v=20261127_2)}"></script>
-<script defer th:src="@{/js/vendor-daily.js(v=1)}"></script>
+<script defer th:src="@{/js/vendor-daily.js(v=2)}"></script>
 </body>
 </html>

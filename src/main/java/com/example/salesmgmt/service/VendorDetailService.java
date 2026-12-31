@@ -178,7 +178,8 @@ public class VendorDetailService {
     }
 
     public record DailyTrend(boolean mart, int peers, int days, int history,
-            Map<String, BigDecimal[]> own, Map<String, BigDecimal[]> others) {}
+            Map<String, BigDecimal[]> own, Map<String, BigDecimal[]> others, List<Integer> dates,
+            Map<Long,String> options, java.util.Set<Long> selected) {}
 
     private static boolean mart(VendorEntity v) {
         return (v.getInputName() != null && v.getInputName().contains("마트"))
@@ -193,32 +194,55 @@ public class VendorDetailService {
 
     @Transactional(readOnly = true)
     public DailyTrend dailyTrend(Long vendorId, YearMonth month) {
+        return dailyTrend(vendorId, month, null);
+    }
+
+    @Transactional(readOnly = true)
+    public DailyTrend dailyTrend(Long vendorId, YearMonth month, List<Long> requested) {
         var vendor = vendorRepository.findById(vendorId).orElseThrow();
         boolean compare = mart(vendor) && !isPayableVendor(vendor);
         var own = new LinkedHashMap<String, BigDecimal[]>();
         var others = new LinkedHashMap<String, BigDecimal[]>();
         LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Seoul"));
         if (month.isBefore(SYSTEM_START_MONTH) || month.atDay(1).isAfter(today) || isPayableVendor(vendor))
-            return new DailyTrend(compare, 0, 0, 0, own, others);
+            return new DailyTrend(compare, 0, 0, 0, own, others, List.of(), Map.of(), java.util.Set.of());
         LocalDate end = month.atEndOfMonth().isAfter(today) ? today : month.atEndOfMonth();
         int history = month.equals(SYSTEM_START_MONTH) ? 0 : 7;
-        int size = history + end.getDayOfMonth();
+
         var start = month.atDay(1).minusDays(history);
+        var indexes = new LinkedHashMap<LocalDate,Integer>();
+        var dates = new ArrayList<Integer>();
+        for (var date = start; !date.isAfter(end); date = date.plusDays(1)) {
+            if (date.getDayOfWeek() == java.time.DayOfWeek.SUNDAY) continue;
+            indexes.put(date, indexes.size());
+            if (!date.isBefore(month.atDay(1))) dates.add(date.getDayOfMonth());
+        }
+        int size = indexes.size();
+        var options = new LinkedHashMap<Long,String>();
+        if (compare) for (var v : vendorRepository.findAllByOrderByInputNameAsc()) {
+            if (!v.getId().equals(vendorId) && mart(v) && !isPayableVendor(v))
+                options.put(v.getId(), v.getInputName());
+        }
         var rows = compare ? salesItemRepository.findForMonthlyReport(start, end)
                 : salesItemRepository.findForVendorPeriod(vendorId, start, end);
         var peers = new java.util.HashSet<Long>();
         for (var item : rows) {
             var order = item.getSalesOrder();
             var v = order.getVendor();
-            if (!v.getId().equals(vendorId) && mart(v) && !isPayableVendor(v)
+            if (options.containsKey(v.getId()) && indexes.containsKey(order.getDeliveryDate())
                     && !order.getDeliveryDate().isBefore(month.atDay(1))) peers.add(v.getId());
+        }
+        if (requested != null) {
+            peers.clear();
+            for (Long id : requested) if (options.containsKey(id)) peers.add(id);
         }
         for (var item : rows) {
             var order = item.getSalesOrder();
+            if (!indexes.containsKey(order.getDeliveryDate())) continue;
             Long id = order.getVendor().getId();
             if (!vendorId.equals(id) && !peers.contains(id)) continue;
             var data = vendorId.equals(id) ? own : others;
-            int i = (int) (order.getDeliveryDate().toEpochDay() - start.toEpochDay());
+            int i = indexes.get(order.getDeliveryDate());
             var amount = data.computeIfAbsent("매출액", k -> series(size));
             if (item.getLineAmount() != null)
                 amount[i] = amount[i].add(ReceivableBillingAdjustmentService.signedVendorLedgerAmount(item));
@@ -227,7 +251,7 @@ public class VendorDetailService {
                 qty[i] = qty[i].add(item.getQuantity());
             }
         }
-        return new DailyTrend(compare, peers.size(), end.getDayOfMonth(), history, own, others);
+        return new DailyTrend(compare, peers.size(), dates.size(), size - dates.size(), own, others, dates, options, peers);
     }
 
     static boolean isPayableVendor(VendorEntity vendor) {

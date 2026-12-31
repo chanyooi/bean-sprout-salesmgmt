@@ -31,6 +31,14 @@ class VendorDetailPayableTest {
         }
         var data = service.dailyTrend(id,YearMonth.of(2026,7));
         assertThat(data.peers()).isEqualTo(2);
+        assertThat(data.dates()).doesNotContain(5,12,19,26);
+        assertThat(data.dates().get(4)).isEqualTo(6);
+        var chosen = data.options().entrySet().stream().filter(e -> e.getValue().equals("다른마트"))
+                .findFirst().orElseThrow().getKey();
+        var one = service.dailyTrend(id,YearMonth.of(2026,7),java.util.List.of(id,chosen,chosen,-1L));
+        assertThat(one.peers()).isEqualTo(1);
+        assertThat(one.others().get("매출액")[1]).isEqualByComparingTo("20");
+        assertThat(service.dailyTrend(id,YearMonth.of(2026,7),java.util.List.of()).peers()).isZero();
         assertThat(data.own().get("매출액")[0]).isEqualByComparingTo("0");
         assertThat(data.own().get("일반콩나물")[1]).isEqualByComparingTo("1");
         assertThat(data.others().get("매출액")[1]).isEqualByComparingTo("50");
