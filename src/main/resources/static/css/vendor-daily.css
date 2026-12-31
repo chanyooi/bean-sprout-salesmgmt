@@ -10,3 +10,11 @@
 .vd-read{background:#eff5fb;border-radius:12px;padding:13px;white-space:pre-line;line-height:1.7;font-size:14px;color:#173553}
 .vd-day input[type=range]{width:100%;margin:14px 0;accent-color:#165bc0}
 .sales-trend-panel [hidden]{display:none!important}
+
+.vd-picker{margin:12px 0;padding:12px;background:#f4f7fb;border-radius:12px;font-size:14px}
+.vd-picker summary{cursor:pointer;font-weight:700;color:#1854a0}
+.vd-picker button,.vd-picker input[type=search]{padding:9px;border:1px solid #bfd0e2;border-radius:8px;background:white;color:#244267;cursor:pointer}
+.vd-picker .vd-save{background:#1854a0;color:white}
+.vd-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));max-height:220px;overflow:auto;margin:10px 0}
+.vd-options label{display:flex;align-items:center;gap:6px;padding:8px}
+.vd-options input[type=checkbox]{width:17px;height:17px}
