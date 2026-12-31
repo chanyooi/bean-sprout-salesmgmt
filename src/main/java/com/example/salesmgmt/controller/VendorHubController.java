@@ -151,6 +151,12 @@ public class VendorHubController {
         return "redirect:/vendor-management/new";
     }
 
+    @GetMapping("/vendor-management/{vendorId}/daily-trend")
+    @org.springframework.web.bind.annotation.ResponseBody
+    public VendorDetailService.DailyTrend dailyTrend(@PathVariable Long vendorId, @RequestParam String month) {
+        return vendorDetailService.dailyTrend(vendorId, YearMonth.parse(month));
+    }
+
     @GetMapping("/vendor-management/{vendorId}")
     public String vendorDetail(
             @PathVariable Long vendorId,

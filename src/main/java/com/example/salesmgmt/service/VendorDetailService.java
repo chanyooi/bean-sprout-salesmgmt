@@ -177,6 +177,59 @@ public class VendorDetailService {
         );
     }
 
+    public record DailyTrend(boolean mart, int peers, int days, int history,
+            Map<String, BigDecimal[]> own, Map<String, BigDecimal[]> others) {}
+
+    private static boolean mart(VendorEntity v) {
+        return (v.getInputName() != null && v.getInputName().contains("마트"))
+                || (v.getStatementName() != null && v.getStatementName().contains("마트"));
+    }
+
+    private static BigDecimal[] series(int length) {
+        var values = new BigDecimal[length];
+        java.util.Arrays.fill(values, BigDecimal.ZERO);
+        return values;
+    }
+
+    @Transactional(readOnly = true)
+    public DailyTrend dailyTrend(Long vendorId, YearMonth month) {
+        var vendor = vendorRepository.findById(vendorId).orElseThrow();
+        boolean compare = mart(vendor) && !isPayableVendor(vendor);
+        var own = new LinkedHashMap<String, BigDecimal[]>();
+        var others = new LinkedHashMap<String, BigDecimal[]>();
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Seoul"));
+        if (month.isBefore(SYSTEM_START_MONTH) || month.atDay(1).isAfter(today) || isPayableVendor(vendor))
+            return new DailyTrend(compare, 0, 0, 0, own, others);
+        LocalDate end = month.atEndOfMonth().isAfter(today) ? today : month.atEndOfMonth();
+        int history = month.equals(SYSTEM_START_MONTH) ? 0 : 7;
+        int size = history + end.getDayOfMonth();
+        var start = month.atDay(1).minusDays(history);
+        var rows = compare ? salesItemRepository.findForMonthlyReport(start, end)
+                : salesItemRepository.findForVendorPeriod(vendorId, start, end);
+        var peers = new java.util.HashSet<Long>();
+        for (var item : rows) {
+            var order = item.getSalesOrder();
+            var v = order.getVendor();
+            if (!v.getId().equals(vendorId) && mart(v) && !isPayableVendor(v)
+                    && !order.getDeliveryDate().isBefore(month.atDay(1))) peers.add(v.getId());
+        }
+        for (var item : rows) {
+            var order = item.getSalesOrder();
+            Long id = order.getVendor().getId();
+            if (!vendorId.equals(id) && !peers.contains(id)) continue;
+            var data = vendorId.equals(id) ? own : others;
+            int i = (int) (order.getDeliveryDate().toEpochDay() - start.toEpochDay());
+            var amount = data.computeIfAbsent("매출액", k -> series(size));
+            if (item.getLineAmount() != null)
+                amount[i] = amount[i].add(ReceivableBillingAdjustmentService.signedVendorLedgerAmount(item));
+            if (item.getQuantity() != null && item.getItemName() != null) {
+                var qty = data.computeIfAbsent(item.getItemName(), k -> series(size));
+                qty[i] = qty[i].add(item.getQuantity());
+            }
+        }
+        return new DailyTrend(compare, peers.size(), end.getDayOfMonth(), history, own, others);
+    }
+
     static boolean isPayableVendor(VendorEntity vendor) {
         return containsPalgong(vendor.getInputName()) || containsPalgong(vendor.getStatementName());
     }
