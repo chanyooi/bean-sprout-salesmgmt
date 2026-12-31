@@ -53,6 +53,7 @@ public class VendorHubController {
 
     @GetMapping("/vendor-management")
     public String vendorManagement(Model model) {
+        model.addAttribute("statementMonth", YearMonth.now(java.time.ZoneId.of("Asia/Seoul")).toString());
         model.addAttribute("vendors", priceManagementService.findVendors());
         model.addAttribute("vendorProfiles", vendorManagementService.findAllRows());
         model.addAttribute("routeCodes", RouteCode.values());
