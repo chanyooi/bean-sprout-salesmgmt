@@ -11,7 +11,7 @@
         for (let i = 0; i < 12; i++) x.push(x[i] + (i === 11 ? 212 : 150));
         const y = [36];
         rows.forEach((_, i) => y.push(y[i] + (i === rows.length - 1 ? 84 :
-            i < 2 ? 48 : i < header ? 39 : 51)));
+            i < 2 ? 48 : i < 4 ? 65 : i < header ? 39 : 42)));
         const width = x[12] - x[0];
         canvas.width = x[12] + 48;
         canvas.height = y.at(-1) + 36 + (breakdown.length ? 80 : 0);
@@ -28,8 +28,8 @@
             if (!text) return;
             ctx.fillStyle = text === '확인 필요' ? '#aa2700' : '#111';
             ctx.textAlign = title ? 'left' : 'center';
-            const size = Math.min(h * 0.68, title ? 60 : emphasis ? 64 : h <= 51 ? 32 : 39);
-            ctx.font = (title || emphasis ? '600 ' : '') + size + 'px "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
+            const size = Math.min(h * 0.82, title ? 69 : emphasis ? 63 : h <= 51 ? 31 : 40);
+            ctx.font = '400 ' + size + 'px "나눔스퀘어 네오 Regular", "NanumSquare Neo Regular", "NanumSquare Neo", "NanumSquareNeo", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
             ctx.fillText(text, left + (title ? 6 : w / 2), top + h / 2, w - 14);
         }
 

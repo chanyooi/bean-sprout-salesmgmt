@@ -12,6 +12,8 @@ import java.util.Locale;
 
 /** Browser drawing data for the customer-facing part of each ranked sheet. */
 public final class StatementImages {
+    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("MM월 dd일", Locale.KOREA);
+
     private StatementImages() {}
 
     public record Page(String name, List<List<String>> rows, List<int[]> merges,
@@ -34,10 +36,18 @@ public final class StatementImages {
     private static Page page(Sheet sheet, FormulaEvaluator evaluator) {
         var rows = new ArrayList<List<String>>();
         var breakdown = new ArrayList<String>();
+        boolean daily = false;
         boolean ended = false;
         for (Row row : sheet) {
-            String first = display(row.getCell(0), evaluator);
+            // Korean Excel date masks are not always recognized by POI.
+            // Only the daily table's first column contains Excel date serials.
+            Cell day = row.getCell(0);
+            String first = daily && day != null && day.getCellType() == CellType.NUMERIC
+                    ? day.getLocalDateTimeCellValue().format(DAY)
+                    : display(day, evaluator);
             String label = first.replaceAll("\\s+", "");
+            if (label.equals("날짜")) daily = true;
+            if (label.equals("합계")) daily = false;
             if (label.equals("품목별매출")) {
                 var amounts = sheet.getRow(row.getRowNum() + 1);
                 for (int c = 1; c <= 3; c++) {
@@ -70,7 +80,7 @@ public final class StatementImages {
     private static String display(Cell cell, FormulaEvaluator evaluator) {
         if (cell == null || cell.getCellType() == CellType.BLANK) return "";
         if (cell.getCellType() == CellType.NUMERIC && DateUtil.isCellDateFormatted(cell)) {
-            return cell.getLocalDateTimeCellValue().format(DateTimeFormatter.ofPattern("MM월 dd일"));
+            return cell.getLocalDateTimeCellValue().format(DAY);
         }
         var value = evaluator.evaluate(cell);
         if (value == null) return "";
