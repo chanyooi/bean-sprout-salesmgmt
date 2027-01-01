@@ -2,6 +2,7 @@ package com.example.salesmgmt.controller;
 
 import com.example.salesmgmt.domain.StatementDeliveryMethod;
 import com.example.salesmgmt.domain.StatementWorkbookResult;
+import com.example.salesmgmt.service.StatementImages;
 import com.example.salesmgmt.service.FilteredStatementWorkbookService;
 import com.example.salesmgmt.service.SalesManagementService;
 import com.example.salesmgmt.service.SingleVendorStatementWorkbookService;
@@ -203,16 +204,35 @@ public class StatementController {
         return fileResponse(result);
     }
 
+    @PostMapping("/ranked-images")
+    public ResponseEntity<?> rankedImages(
+            @RequestParam String month,
+            @RequestParam(defaultValue = "false") boolean includeZero
+    ) {
+        try {
+            var result = rankedWorkbook(YearMonth.parse(month), includeZero);
+            return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store")
+                    .body(StatementImages.fromRanked(result.fileBytes()));
+        } catch (DateTimeParseException ex) {
+            return badRequest("정산 월을 확인해주세요.");
+        } catch (IllegalArgumentException ex) {
+            return badRequest(ex.getMessage());
+        }
+    }
+
+    private StatementWorkbookResult rankedWorkbook(YearMonth selected, boolean includeZero) {
+        var template = statementTemplateStorageService.resolveAndSaveIfUploaded(null);
+        var source = statementWorkbookService.generate(template, selected, includeZero);
+        return finalBillingPatchService.patchRanked(source, selected, includeZero);
+    }
+
     @PostMapping("/ranked-download")
     public ResponseEntity<byte[]> downloadRanked(
             @RequestParam String month,
             @RequestParam(defaultValue = "false") boolean includeZero
     ) {
         try {
-            YearMonth selected = YearMonth.parse(month);
-            var template = statementTemplateStorageService.resolveAndSaveIfUploaded(null);
-            var source = statementWorkbookService.generate(template, selected, includeZero);
-            return fileResponse(finalBillingPatchService.patchRanked(source, selected, includeZero));
+            return fileResponse(rankedWorkbook(YearMonth.parse(month), includeZero));
         } catch (DateTimeParseException ex) {
             return badRequest("정산 월을 확인해주세요.");
         } catch (IllegalArgumentException ex) {
