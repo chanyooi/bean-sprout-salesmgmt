@@ -29,7 +29,12 @@
         <label>정산 월 <input type="month" name="month" required th:value="${statementMonth}"></label>
         <label><input type="checkbox" name="includeZero" value="true" checked> 0원 거래처 포함</label>
         <button type="submit" class="primary-link" style="cursor:pointer;border:0">전체 명세서 다운로드 (매출순)</button>
+        <button type="button" id="statementImages" class="secondary-link"
+                th:attr="data-url=@{/statements/ranked-images}" style="cursor:pointer">
+            거래처별 이미지 다운로드 (JPEG ZIP)
+        </button>
         <small>엑셀 한 파일 · 최종 청구금액이 큰 순서 · 요약표에서 거래처명 클릭</small>
+        <small role="status" id="statementImageStatus">이미지는 명세서별 JPG 한 장씩 ZIP 파일로 저장됩니다.</small>
     </form>
 
     <div class="alert success" th:if="${successMessage}" th:text="${successMessage}"></div>
@@ -180,5 +185,6 @@
 </script>
 <script src="https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=iwii3ygty2&submodules=geocoder"></script>
 <script defer th:src="@{/js/vendor-address-location.js(v=20261127_2)}"></script>
+    <script defer th:src="@{/js/statement-images.js(v=1)}"></script>
 </body>
 </html>
